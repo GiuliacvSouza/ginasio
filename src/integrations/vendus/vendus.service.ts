@@ -1,0 +1,67 @@
+import { HttpError } from "../../utils/http-error";
+import { VendusClient } from "./vendus.client";
+import type { VendusDocumento, VendusEstado, VendusResultadoCliente } from "./vendus.types";
+
+export interface DadosClienteVendus {
+  id: number;
+  nome: string;
+  nif: string | null;
+  email: string | null;
+  morada: string | null;
+  vendusClienteId: string | null;
+}
+
+export class VendusService {
+  constructor(private readonly client: VendusClient = new VendusClient()) {}
+
+  estado(): VendusEstado {
+    return this.client.estado;
+  }
+
+  async sincronizarCliente(cliente: DadosClienteVendus): Promise<VendusResultadoCliente> {
+    if (cliente.vendusClienteId) {
+      return { vendusClienteId: cliente.vendusClienteId, criado: false };
+    }
+    if (this.client.estado.mode === "live") {
+      throw new HttpError(
+        501,
+        "INTEGRACAO_PENDENTE",
+        "Sincronizacao real com o Vendus pendente de validacao e credenciais aprovadas"
+      );
+    }
+    if (!cliente.nif) {
+      throw new HttpError(
+        422,
+        "NIF_OBRIGATORIO",
+        "E necessario NIF para preparar a sincronizacao com o Vendus"
+      );
+    }
+
+    const existentes = await this.client.procurarClientePorNif(cliente.nif);
+    if (existentes.length > 0) {
+      const encontrado = existentes[0];
+      return { vendusClienteId: String(encontrado.id), criado: false };
+    }
+
+    const criado = await this.client.criarCliente({
+      name: cliente.nome,
+      fiscal_id: cliente.nif,
+      email: cliente.email ?? undefined,
+      address: cliente.morada ?? undefined,
+      external_reference: `CLIENTE_LOCAL_${cliente.id}`
+    });
+    return { vendusClienteId: String(criado.id), criado: true };
+  }
+
+  async estadoDocumento(id: string): Promise<VendusDocumento> {
+    return this.client.obterDocumento(id);
+  }
+
+  async emitirDocumento(): Promise<never> {
+    throw new HttpError(
+      501,
+      "EMISSAO_FISCAL_DESATIVADA",
+      "Emissao de documentos fiscais desativada ate validacao fiscal e aprovacao da equipa"
+    );
+  }
+}

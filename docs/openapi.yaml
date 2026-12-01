@@ -1,0 +1,1764 @@
+openapi: 3.0.3
+info:
+  title: API REST de Clientes, Leads e Faturação
+  version: 0.1.0
+  description: |
+    Contrato da API académica de gestão de clientes, leads, utilizadores internos e referências locais a faturas.
+
+    Convenções: DTOs em camelCase, colunas PostgreSQL em snake_case, paginação com `page` e `pageSize`, erros no formato `ErroResponse` e cabeçalho `X-Request-Id` em todas as respostas.
+
+    Operações marcadas com `x-status: PLANEADO` estão descritas como contrato futuro e não possuem rota registada nesta entrega. Operações `IMPLEMENTADO` possuem código; operações `TESTADO` possuem teste automatizado executado.
+  contact:
+    name: Equipa de desenvolvimento
+  license:
+    name: Uso académico
+servers:
+  - url: http://localhost:3000
+    description: Desenvolvimento local
+  - url: https://{host}
+    description: Ambiente publicado
+    variables:
+      host:
+        default: api.exemplo.test
+        description: Nome de domínio da API
+tags:
+  - name: health
+    description: Sondas de disponibilidade do processo e da base de dados
+  - name: auth
+    description: Autenticação e sessão de utilizadores internos
+  - name: utilizadores
+    description: Administração de utilizadores internos
+  - name: clientes
+    description: Gestão de clientes e consultas associadas
+  - name: leads
+    description: Gestão de leads e tentativas de contacto
+  - name: faturas
+    description: Referências locais a documentos fiscais
+  - name: vendus
+    description: Integração com a API Cegid Vendus
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      tags:
+        - health
+      summary: Sonda simples de disponibilidade
+      description: "[TESTADO] Não consulta a base de dados."
+      operationId: healthRoot
+      x-status: TESTADO
+      security: []
+      responses:
+        "200":
+          description: Processo disponível
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/health:
+    get:
+      tags:
+        - health
+      summary: Sonda simples de disponibilidade sob o prefixo da API
+      description: "[TESTADO] Não consulta a base de dados."
+      operationId: healthApi
+      x-status: TESTADO
+      security: []
+      responses:
+        "200":
+          description: Processo disponível
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/health/db:
+    get:
+      tags:
+        - health
+      summary: Sonda de ligação à base de dados
+      description: "[IMPLEMENTADO] Executa `SELECT 1`; não devolve detalhes internos da ligação."
+      operationId: healthDatabase
+      x-status: IMPLEMENTADO
+      responses:
+        "200":
+          description: Base de dados disponível
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthDatabaseResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/login:
+    post:
+      tags:
+        - auth
+      summary: Autenticar utilizador interno
+      description: "[TESTADO] Verifica hash bcrypt e emite JWT HS256. Limite de 5 tentativas por IP e utilizador em 15 minutos."
+      operationId: login
+      x-status: TESTADO
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutenticarUtilizadorRequest"
+      responses:
+        "200":
+          description: Sessão criada
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sessao"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - auth
+      summary: Encerrar sessão no cliente
+      description: "[IMPLEMENTADO] Operação stateless: confirma apenas o descarte do token no cliente. O header Authorization é recomendado mas não obrigatório nesta fase."
+      operationId: logout
+      x-status: IMPLEMENTADO
+      security: []
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/auth/me:
+    get:
+      tags:
+        - auth
+      summary: Obter utilizador associado ao token
+      description: "[IMPLEMENTADO] Nunca devolve `password_hash`."
+      operationId: authMe
+      x-status: IMPLEMENTADO
+      responses:
+        "200":
+          description: Utilizador autenticado
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UtilizadorPublico"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/utilizadores:
+    post:
+      tags:
+        - utilizadores
+      summary: Criar utilizador interno
+      description: "[PLANEADO] Service e controller preparados; rota não registada até definir perfis."
+      operationId: criarUtilizador
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistarUtilizadorRequest"
+      responses:
+        "201":
+          description: Utilizador criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UtilizadorPublico"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    get:
+      tags:
+        - utilizadores
+      summary: Listar utilizadores internos
+      description: "[PLANEADO] A representação nunca inclui `password_hash`."
+      operationId: listarUtilizadores
+      x-status: PLANEADO
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaUtilizadoresResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/utilizadores/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - utilizadores
+      summary: Consultar utilizador interno
+      description: "[PLANEADO] DTO público sem hash da palavra-passe."
+      operationId: obterUtilizador
+      x-status: PLANEADO
+      responses:
+        "200":
+          description: Utilizador encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UtilizadorPublico"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - utilizadores
+      summary: Atualizar utilizador interno
+      description: "[PLANEADO] Permite alterar username ou palavra-passe; palavra-passe é hashed com bcrypt."
+      operationId: atualizarUtilizador
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AtualizarUtilizadorRequest"
+      responses:
+        "200":
+          description: Utilizador atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UtilizadorPublico"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags:
+        - utilizadores
+      summary: Eliminar utilizador interno
+      description: "[PLANEADO] Regra de não remover o último administrador pendente de decisão."
+      operationId: eliminarUtilizador
+      x-status: PLANEADO
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/clientes:
+    get:
+      tags:
+        - clientes
+      summary: Listar clientes
+      description: "[IMPLEMENTADO] Filtros opcionais por estado e por nome/email. Integração real pendente de PostgreSQL."
+      operationId: listarClientes
+      x-status: IMPLEMENTADO
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: estado
+          in: query
+          required: false
+          description: Filtra pelo estado de pagamento
+          schema:
+            $ref: "#/components/schemas/EstadoCliente"
+        - name: q
+          in: query
+          required: false
+          description: Pesquisa por nome ou email com ILIKE parametrizado
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        "200":
+          description: Lista paginada de clientes
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaClientesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags:
+        - clientes
+      summary: Criar cliente
+      description: "[IMPLEMENTADO] Não cria lead nem fatura e não chama o Vendus. `vendusClienteId` permanece nulo."
+      operationId: criarCliente
+      x-status: IMPLEMENTADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CriarClienteRequest"
+      responses:
+        "201":
+          description: Cliente criado
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClienteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/clientes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - clientes
+      summary: Consultar cliente por identificador
+      description: "[IMPLEMENTADO] Devolve `ClienteResponse` em camelCase."
+      operationId: obterCliente
+      x-status: IMPLEMENTADO
+      responses:
+        "200":
+          description: Cliente encontrado
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClienteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - clientes
+      summary: Atualizar cliente
+      description: "[IMPLEMENTADO] Enviar apenas campos alterados. `vendusClienteId` não é aceite."
+      operationId: atualizarCliente
+      x-status: IMPLEMENTADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AtualizarClienteRequest"
+      responses:
+        "200":
+          description: Cliente atualizado
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClienteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags:
+        - clientes
+      summary: Eliminar cliente
+      description: "[IMPLEMENTADO] Decisão confirmada: bloquear com 409 se existirem leads ou faturas."
+      operationId: eliminarCliente
+      x-status: IMPLEMENTADO
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/clientes/{id}/leads:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - clientes
+      summary: Listar leads indicados por um cliente
+      description: "[PLANEADO] Filtra `lead.indicado_por_id`."
+      operationId: listarLeadsPorCliente
+      x-status: PLANEADO
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Lista paginada de leads do cliente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaLeadsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/clientes/{id}/faturas:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - clientes
+      summary: Listar faturas locais de um cliente
+      description: "[PLANEADO] Lista apenas referências locais; não consulta o Vendus."
+      operationId: listarFaturasPorCliente
+      x-status: PLANEADO
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Lista paginada de faturas do cliente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaFaturasResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/leads:
+    get:
+      tags:
+        - leads
+      summary: Listar leads
+      description: "[PLANEADO] Filtros por estado e cliente indicador."
+      operationId: listarLeads
+      x-status: PLANEADO
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: estado
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/EstadoLead"
+        - name: indicadoPorId
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Lista paginada de leads
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaLeadsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags:
+        - leads
+      summary: Criar lead
+      description: "[PLANEADO] Estado inicial `NOVO` e contador 0. Não cria cliente."
+      operationId: criarLead
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CriarLeadRequest"
+      responses:
+        "201":
+          description: Lead criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/leads/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - leads
+      summary: Consultar lead
+      description: "[PLANEADO] Devolve `LeadResponse`."
+      operationId: obterLead
+      x-status: PLANEADO
+      responses:
+        "200":
+          description: Lead encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - leads
+      summary: Editar lead
+      description: "[PLANEADO] Valida transições propostas; o estado `INSCRITO` não cria cliente automaticamente."
+      operationId: atualizarLead
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AtualizarLeadRequest"
+      responses:
+        "200":
+          description: Lead atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags:
+        - leads
+      summary: Eliminar lead
+      description: "[PLANEADO] Política de eliminação pendente."
+      operationId: eliminarLead
+      x-status: PLANEADO
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/leads/{id}/tentativas-contacto:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags:
+        - leads
+      summary: Registar tentativa de contacto
+      description: "[PLANEADO] Incremento atómico até ao limite de 3. Não existe histórico no DER."
+      operationId: registarTentativaContacto
+      x-status: PLANEADO
+      responses:
+        "200":
+          description: Contador atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TentativaContactoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/leads/{id}/estado:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags:
+        - leads
+      summary: Alterar estado do lead
+      description: "[PLANEADO] Aplica a matriz `NOVO→PENDENTE→{SEM_RESPOSTA,RECUSADO,INSCRITO}`, com `SEM_RESPOSTA→PENDENTE`; `RECUSADO` e `INSCRITO` terminais."
+      operationId: alterarEstadoLead
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AtualizarLeadRequest"
+      responses:
+        "200":
+          description: Estado atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/faturas:
+    get:
+      tags:
+        - faturas
+      summary: Listar referências locais de faturas
+      description: "[PLANEADO] Não consulta documentos fiscais externos."
+      operationId: listarFaturas
+      x-status: PLANEADO
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: clienteId
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Lista paginada de faturas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaFaturasResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags:
+        - faturas
+      summary: Criar referência local a fatura
+      description: "[PLANEADO] Regista apenas um documento já emitido externamente; não emite documento fiscal."
+      operationId: criarFatura
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CriarFaturaRequest"
+      responses:
+        "201":
+          description: Referência criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaturaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/faturas/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - faturas
+      summary: Consultar fatura local
+      description: "[PLANEADO] Devolve `FaturaResponse`."
+      operationId: obterFatura
+      x-status: PLANEADO
+      responses:
+        "200":
+          description: Fatura encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaturaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      tags:
+        - faturas
+      summary: Atualizar desconto local da fatura
+      description: "[PLANEADO] Não altera o documento fiscal no Vendus."
+      operationId: atualizarFatura
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AtualizarFaturaRequest"
+      responses:
+        "200":
+          description: Fatura atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaturaResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/integracoes/vendus/estado:
+    get:
+      tags:
+        - vendus
+      summary: Estado da integração Vendus
+      description: "[IMPLEMENTADO] Nunca devolve `VENDUS_API_KEY`."
+      operationId: vendusEstado
+      x-status: IMPLEMENTADO
+      responses:
+        "200":
+          description: Estado da integração
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendusEstado"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/integracoes/vendus/clientes/{id}/sincronizar:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags:
+        - vendus
+      summary: Sincronizar cliente com o Vendus
+      description: "[PLANEADO] Modo mock testado no serviço; rota não registada e modo live bloqueado até aprovação."
+      operationId: vendusSincronizarCliente
+      x-status: PLANEADO
+      responses:
+        "200":
+          description: Cliente sincronizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendusResultadoCliente"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/integracoes/vendus/faturas:
+    post:
+      tags:
+        - vendus
+      summary: Emitir documento fiscal no Vendus
+      description: "[PLANEADO] Nenhuma emissão real está ativa nesta entrega; operação fiscal deliberadamente bloqueada com 501."
+      operationId: vendusEmitirFatura
+      x-status: PLANEADO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VendusEmitirFaturaRequest"
+      responses:
+        "201":
+          description: Documento criado no Vendus
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendusResultadoEmissao"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/integracoes/vendus/faturas/{id}/estado:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - vendus
+      summary: Consultar estado de documento no Vendus
+      description: "[PLANEADO] Leitura de `GET /documents/:id/`; estados documentados `N`, `A` e `F`."
+      operationId: vendusEstadoDocumento
+      x-status: PLANEADO
+      responses:
+        "200":
+          description: Documento encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendusDocumentoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT emitido por `POST /api/v1/auth/login`.
+  headers:
+    XRequestId:
+      description: Identificador do pedido; incluído em todas as respostas e útil em relatórios de erro.
+      schema:
+        type: string
+        format: uuid
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Identificador inteiro positivo do recurso.
+      schema:
+        type: integer
+        minimum: 1
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Página a devolver; começa em 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: Registos por página; máximo 100.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    NoContent:
+      description: Operação concluída sem corpo de resposta.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+    BadRequest:
+      description: Dados de entrada inválidos.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    Unauthorized:
+      description: Token ausente, inválido ou expirado, ou credenciais incorretas.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    Forbidden:
+      description: Perfil insuficiente; autorização fina pendente.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    NotFound:
+      description: Recurso ou rota inexistente.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    Conflict:
+      description: Conflito de unicidade, chave estrangeira ou dependências do cliente.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    UnprocessableEntity:
+      description: Regra de negócio não satisfeita.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    TooManyRequests:
+      description: Limite de tentativas de login excedido; inclui `Retry-After`.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Retry-After:
+          description: Segundos até nova tentativa.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    NotImplemented:
+      description: Integração fiscal pendente ou desativada.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    BadGateway:
+      description: Falha de comunicação com o Vendus.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    InternalServerError:
+      description: Erro interno genérico; sem detalhes de PostgreSQL.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+    ServiceUnavailable:
+      description: Base de dados indisponível.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErroResponse"
+  schemas:
+    EstadoCliente:
+      type: string
+      enum:
+        - NAO_PAGO
+        - PAGO
+        - CANCELADO
+      example: NAO_PAGO
+    EstadoLead:
+      type: string
+      enum:
+        - NOVO
+        - PENDENTE
+        - SEM_RESPOSTA
+        - RECUSADO
+        - INSCRITO
+      example: NOVO
+    UtilizadorPublico:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - criadoEm
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1
+        username:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: mendix.user
+        criadoEm:
+          type: string
+          format: date-time
+          example: "2026-11-24T10:30:00.000Z"
+    AutenticarUtilizadorRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: mendix.user
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+          example: palavra-passe-longa
+    RegistarUtilizadorRequest:
+      $ref: "#/components/schemas/AutenticarUtilizadorRequest"
+    AtualizarUtilizadorRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: novo.user
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+          example: nova-palavra-passe
+    Sessao:
+      type: object
+      additionalProperties: false
+      required:
+        - accessToken
+        - tokenType
+        - expiresIn
+        - utilizador
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjF9.exemplo
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+        expiresIn:
+          type: integer
+          minimum: 1
+          example: 3600
+        utilizador:
+          $ref: "#/components/schemas/UtilizadorPublico"
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - uptimeSeconds
+        - timestamp
+        - version
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+          example: 1234
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-11-24T10:30:00.000Z"
+        version:
+          type: string
+          example: 0.1.0
+    HealthDatabaseResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - database
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+        database:
+          type: string
+          enum:
+            - connected
+            - unavailable
+        latencyMs:
+          type: integer
+          minimum: 0
+          example: 3
+    CriarClienteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - nome
+        - estado
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Cliente Exemplo Lda
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          nullable: true
+          example: geral@example.test
+        morada:
+          type: string
+          minLength: 1
+          maxLength: 500
+          nullable: true
+          example: Rua Exemplo 12
+        nif:
+          type: string
+          pattern: "^[0-9]{9}$"
+          nullable: true
+          example: "123456789"
+        numeroCc:
+          type: string
+          minLength: 1
+          maxLength: 30
+          nullable: true
+          example: PT50 0000 0000 0000 0000 0000 0
+        genero:
+          type: string
+          minLength: 1
+          maxLength: 50
+          nullable: true
+          example: NAO_ESPECIFICADO
+        estado:
+          $ref: "#/components/schemas/EstadoCliente"
+    AtualizarClienteRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Cliente Exemplo Lda
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          nullable: true
+          example: geral@example.test
+        morada:
+          type: string
+          minLength: 1
+          maxLength: 500
+          nullable: true
+          example: Rua Nova 8
+        nif:
+          type: string
+          pattern: "^[0-9]{9}$"
+          nullable: true
+          example: "123456789"
+        numeroCc:
+          type: string
+          minLength: 1
+          maxLength: 30
+          nullable: true
+          example: PT50 0000 0000 0000 0000 0000 0
+        genero:
+          type: string
+          minLength: 1
+          maxLength: 50
+          nullable: true
+          example: NAO_ESPECIFICADO
+        estado:
+          $ref: "#/components/schemas/EstadoCliente"
+    ClienteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - nome
+        - email
+        - morada
+        - nif
+        - numeroCc
+        - genero
+        - estado
+        - vendusClienteId
+        - criadoEm
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1
+        nome:
+          type: string
+          example: Cliente Exemplo Lda
+        email:
+          type: string
+          format: email
+          nullable: true
+          example: geral@example.test
+        morada:
+          type: string
+          nullable: true
+          example: Rua Exemplo 12
+        nif:
+          type: string
+          nullable: true
+          example: "123456789"
+        numeroCc:
+          type: string
+          nullable: true
+          example: PT50 0000 0000 0000 0000 0000 0
+        genero:
+          type: string
+          nullable: true
+          example: NAO_ESPECIFICADO
+        estado:
+          $ref: "#/components/schemas/EstadoCliente"
+        vendusClienteId:
+          type: string
+          nullable: true
+          example: "900001"
+        criadoEm:
+          type: string
+          format: date-time
+          example: "2026-11-24T10:30:00.000Z"
+    Pagination:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - pageSize
+        - total
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 1
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 1
+    ListaClientesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClienteResponse"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    ListaUtilizadoresResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/UtilizadorPublico"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    CriarLeadRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - indicadoPorId
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          example: potencial@example.test
+        indicadoPorId:
+          type: integer
+          minimum: 1
+          example: 1
+    AtualizarLeadRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - estado
+      properties:
+        estado:
+          $ref: "#/components/schemas/EstadoLead"
+    LeadResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - indicadoPorId
+        - indicadoEm
+        - estado
+        - tentativasContacto
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 5
+        email:
+          type: string
+          format: email
+          example: potencial@example.test
+        indicadoPorId:
+          type: integer
+          minimum: 1
+          example: 1
+        indicadoEm:
+          type: string
+          format: date-time
+          example: "2026-11-24T10:30:00.000Z"
+        estado:
+          $ref: "#/components/schemas/EstadoLead"
+        tentativasContacto:
+          type: integer
+          minimum: 0
+          maximum: 3
+          example: 0
+    TentativaContactoResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - leadId
+        - tentativasContacto
+        - limiteAtingido
+      properties:
+        leadId:
+          type: integer
+          minimum: 1
+          example: 5
+        tentativasContacto:
+          type: integer
+          minimum: 0
+          maximum: 3
+          example: 1
+        limiteAtingido:
+          type: boolean
+          example: false
+    ListaLeadsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeadResponse"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    CriarFaturaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - clienteId
+        - descontoPercentagem
+      properties:
+        clienteId:
+          type: integer
+          minimum: 1
+          example: 1
+        vendusDocumentoId:
+          type: string
+          minLength: 1
+          maxLength: 100
+          nullable: true
+          example: "12345"
+        descontoPercentagem:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          example: 5
+        emitidaEm:
+          type: string
+          format: date-time
+          example: "2026-11-24T10:30:00.000Z"
+    AtualizarFaturaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - descontoPercentagem
+      properties:
+        descontoPercentagem:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          example: 7.5
+    FaturaResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - clienteId
+        - vendusDocumentoId
+        - descontoPercentagem
+        - emitidaEm
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 3
+        clienteId:
+          type: integer
+          minimum: 1
+          example: 1
+        vendusDocumentoId:
+          type: string
+          nullable: true
+          example: "12345"
+        descontoPercentagem:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          example: 5
+        emitidaEm:
+          type: string
+          format: date-time
+          example: "2026-11-24T10:30:00.000Z"
+    ListaFaturasResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - pagination
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FaturaResponse"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    ErroDetalhe:
+      type: object
+      additionalProperties: false
+      required:
+        - message
+      properties:
+        field:
+          type: string
+          example: nif
+        message:
+          type: string
+          example: NIF deve ter exatamente 9 digitos
+        code:
+          type: string
+          example: custom
+    ErroApi:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Dados de entrada invalidos
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErroDetalhe"
+        requestId:
+          type: string
+          format: uuid
+          example: 8f14e45f-ea0a-4d2b-9f2a-6e9f7a4c1d33
+    ErroResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErroApi"
+    VendusEstado:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+        - configured
+        - baseUrl
+        - documentMode
+        - fiscalOperationsEnabled
+      properties:
+        mode:
+          type: string
+          enum:
+            - mock
+            - live
+          example: mock
+        configured:
+          type: boolean
+          example: true
+        baseUrl:
+          type: string
+          format: uri
+          example: https://www.vendus.pt/ws/v1.1
+        documentMode:
+          type: string
+          enum:
+            - tests
+            - normal
+          example: tests
+        fiscalOperationsEnabled:
+          type: boolean
+          example: false
+    VendusResultadoCliente:
+      type: object
+      additionalProperties: false
+      required:
+        - vendusClienteId
+        - criado
+      properties:
+        vendusClienteId:
+          type: string
+          example: "900001"
+        criado:
+          type: boolean
+          example: true
+    VendusEmitirFaturaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - clienteId
+        - descontoPercentagem
+      properties:
+        clienteId:
+          type: integer
+          minimum: 1
+          example: 1
+        descontoPercentagem:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          example: 5
+    VendusResultadoEmissao:
+      type: object
+      additionalProperties: false
+      required:
+        - vendusDocumentoId
+        - estado
+      properties:
+        vendusDocumentoId:
+          type: string
+          example: "12345"
+        estado:
+          type: string
+          enum:
+            - tests
+            - normal
+          example: tests
+    VendusDocumentoResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - type
+        - status
+        - externalReference
+        - amountGross
+        - date
+      properties:
+        id:
+          type: integer
+          example: 12345
+        number:
+          type: string
+          example: FT 01P2026/220
+        type:
+          type: string
+          example: FT
+        status:
+          type: string
+          enum:
+            - N
+            - A
+            - F
+          example: N
+        externalReference:
+          type: string
+          nullable: true
+          example: CLIENTE_LOCAL_1
+        amountGross:
+          type: number
+          format: double
+          example: 123
+        date:
+          type: string
+          example: "2026-01-02"
