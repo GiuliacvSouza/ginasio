@@ -9,6 +9,7 @@ export interface OpcoesListagem {
   pageSize: number;
   estado?: EstadoCliente;
   q?: string;
+  pesquisarEmail?: boolean;
 }
 
 export async function listar(
@@ -23,9 +24,10 @@ export async function listar(
   }
   if (opcoes.q !== undefined) {
     parametros.push(opcoes.q);
-    condicoes.push(
-      `(POSITION(LOWER($${parametros.length}) IN LOWER(nome)) > 0 OR POSITION(LOWER($${parametros.length}) IN LOWER(COALESCE(email, ''))) > 0)`
-    );
+    const termo = `LOWER($${parametros.length})`;
+    const nome = `POSITION(${termo} IN LOWER(nome)) > 0`;
+    const email = `POSITION(${termo} IN LOWER(COALESCE(email, ''))) > 0`;
+    condicoes.push(opcoes.pesquisarEmail === false ? nome : `(${nome} OR ${email})`);
   }
 
   const where = condicoes.length > 0 ? `WHERE ${condicoes.join(" AND ")}` : "";

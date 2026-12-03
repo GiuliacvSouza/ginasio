@@ -32,6 +32,7 @@ export interface HealthResponse {
   uptimeSeconds: number;
   timestamp: string;
   version: string;
+  revision?: string;
 }
 
 export interface HealthDatabaseResponse {

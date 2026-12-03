@@ -4,6 +4,7 @@ export interface Fatura {
   vendus_documento_id: string | null;
   desconto_percentagem: number;
   emitida_em: string;
+  simulada: boolean;
 }
 
 export interface FaturaResponse {
@@ -12,6 +13,7 @@ export interface FaturaResponse {
   vendusDocumentoId: string | null;
   descontoPercentagem: number;
   emitidaEm: string;
+  simulada: boolean;
 }
 
 export interface CriarFaturaRequest {

@@ -5,6 +5,8 @@ import * as clienteRepositorio from "../repositories/cliente.repository";
 import { assincrono } from "../utils/async-handler";
 import { registarAuditoria } from "../utils/audit";
 import { HttpError } from "../utils/http-error";
+import type { z } from "zod";
+import type { simularFaturaVendusSchema } from "../validators/vendus.validators";
 
 const servico = new VendusService();
 
@@ -66,10 +68,19 @@ export const estadoDocumento = assincrono(
 
 export const emitirDocumento = assincrono(
   async (req: Request, res: Response): Promise<void> => {
+    const { body } = dadosValidados<z.output<typeof simularFaturaVendusSchema>>(res);
     registarAuditoria("vendus.emissao_tentada", {
       requestId: res.locals.requestId,
       atorId: req.autenticacao?.sub ?? null
     });
-    await servico.emitirDocumento();
+    if (!body) {
+      await servico.emitirDocumento();
+      return;
+    }
+    const resultado = await servico.simularDocumento(body);
+    registarAuditoria("vendus.fatura_simulada", {
+      requestId: res.locals.requestId, atorId: req.utilizador!.id, faturaId: resultado.fatura.id, criado: resultado.criado
+    });
+    res.status(resultado.criado ? 201 : 200).json({ ...resultado, simulado: true });
   }
 );

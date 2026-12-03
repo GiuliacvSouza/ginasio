@@ -1,4 +1,7 @@
 import { HttpError } from "../../utils/http-error";
+import * as faturas from "../../repositories/fatura.repository";
+import { obterCliente } from "../../services/cliente.service";
+import { mapearFatura } from "../../services/fatura.mapper";
 import { VendusClient } from "./vendus.client";
 import type { VendusDocumento, VendusEstado, VendusResultadoCliente } from "./vendus.types";
 
@@ -57,7 +60,31 @@ export class VendusService {
     if (this.client.estado.mode === "live") {
       throw new HttpError(501, "INTEGRACAO_PENDENTE", "Consulta real pendente de validacao e aprovacao");
     }
+    if (id.startsWith("MOCK-")) {
+      const fatura = await faturas.encontrarSimuladaPorDocumento(id);
+      if (!fatura) throw new HttpError(404, "FATURA_NAO_ENCONTRADA", "Documento simulado inexistente");
+      const documento = await this.client.obterDocumento(id);
+      return { ...documento, date: new Date(fatura.emitida_em).toISOString() };
+    }
     return this.client.obterDocumento(id);
+  }
+
+  async simularDocumento(dados: {
+    clienteId: number;
+    referenciaOperacao: string;
+    descontoPercentagem: number;
+  }) {
+    if (this.client.estado.mode !== "mock") return this.emitirDocumento();
+
+    await obterCliente(dados.clienteId);
+    const documentoId = `MOCK-${dados.referenciaOperacao}`;
+    const nova = await faturas.criarSimulada(dados.clienteId, documentoId, dados.descontoPercentagem);
+    if (nova) return { criado: true, fatura: mapearFatura(nova) };
+    const anterior = await faturas.encontrarSimuladaPorDocumento(documentoId);
+    if (!anterior || anterior.cliente_id !== dados.clienteId || Number(anterior.desconto_percentagem) !== dados.descontoPercentagem) {
+      throw new HttpError(409, "REFERENCIA_OPERACAO_DUPLICADA", "A referencia ja foi usada com outros dados");
+    }
+    return { criado: false, fatura: mapearFatura(anterior) };
   }
 
   async emitirDocumento(): Promise<never> {

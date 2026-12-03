@@ -67,6 +67,10 @@ export async function atualizarFatura(
   }
   const atualizada = await repositorio.atualizarDesconto(id, dados.descontoPercentagem);
   if (!atualizada) {
+    const existente = await repositorio.encontrarPorId(id);
+    if (existente) {
+      throw new HttpError(409, "FATURA_SIMULADA_IMUTAVEL", "O desconto de um documento simulado e fixo");
+    }
     throw new HttpError(404, "FATURA_NAO_ENCONTRADA", "Fatura nao encontrada");
   }
   return mapearFatura(atualizada);

@@ -2,7 +2,7 @@ import { Router } from "express";
 import * as controlador from "../controllers/cliente.controller";
 import * as controladorFatura from "../controllers/fatura.controller";
 import * as controladorLead from "../controllers/lead.controller";
-import { autenticar } from "../middleware/auth.middleware";
+import { autenticar, autorizar, validarSessao } from "../middleware/auth.middleware";
 import { validar } from "../middleware/validate.middleware";
 import {
   atualizarClienteSchema,
@@ -15,10 +15,10 @@ import { listarLeadsQuerySchema } from "../validators/lead.validators";
 
 export const rotasCliente = Router();
 
-rotasCliente.use(autenticar);
+rotasCliente.use(autenticar, validarSessao);
 
 rotasCliente.get("/", validar({ query: listarClientesQuerySchema }), controlador.listar);
-rotasCliente.post("/", validar({ body: criarClienteSchema }), controlador.criar);
+rotasCliente.post("/", autorizar("ADMIN", "GESTOR"), validar({ body: criarClienteSchema }), controlador.criar);
 rotasCliente.get(
   "/:id/leads",
   validar({ params: idClienteSchema, query: listarLeadsQuerySchema.pick({ page: true, pageSize: true }) }),
@@ -26,13 +26,15 @@ rotasCliente.get(
 );
 rotasCliente.get(
   "/:id/faturas",
+  autorizar("ADMIN", "GESTOR"),
   validar({ params: idClienteSchema, query: listarFaturasQuerySchema.pick({ page: true, pageSize: true }) }),
   controladorFatura.listarPorCliente
 );
 rotasCliente.get("/:id", validar({ params: idClienteSchema }), controlador.obter);
 rotasCliente.patch(
   "/:id",
+  autorizar("ADMIN", "GESTOR"),
   validar({ params: idClienteSchema, body: atualizarClienteSchema }),
   controlador.atualizar
 );
-rotasCliente.delete("/:id", validar({ params: idClienteSchema }), controlador.eliminar);
+rotasCliente.delete("/:id", autorizar("ADMIN"), validar({ params: idClienteSchema }), controlador.eliminar);

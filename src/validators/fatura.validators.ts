@@ -3,7 +3,9 @@ import { z } from "zod";
 export const criarFaturaSchema = z
   .object({
     clienteId: z.coerce.number().int().positive(),
-    vendusDocumentoId: z.string().trim().min(1).max(100).nullable().optional(),
+    vendusDocumentoId: z.string().trim().min(1).max(100)
+      .refine((id) => !id.startsWith("MOCK-"), "Identificador reservado para simulacoes Vendus")
+      .nullable().optional(),
     descontoPercentagem: z
       .number()
       .min(0, "Desconto minimo: 0")

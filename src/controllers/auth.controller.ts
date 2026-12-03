@@ -1,13 +1,13 @@
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { dadosValidados } from "../middleware/validate.middleware";
 import { limparTentativas } from "../middleware/rate-limit.middleware";
 import * as servico from "../services/auth.service";
 import type {
-  AutenticarUtilizadorRequest,
-  RegistarUtilizadorRequest
+  AutenticarUtilizadorRequest
 } from "../types/utilizador.types";
 import { assincrono } from "../utils/async-handler";
 import { registarAuditoria } from "../utils/audit";
+import { revogarSessoes } from "../repositories/utilizador.repository";
 
 export const login = assincrono(async (req: Request, res: Response): Promise<void> => {
   const { body } = dadosValidados<AutenticarUtilizadorRequest>(res);
@@ -25,25 +25,29 @@ export const login = assincrono(async (req: Request, res: Response): Promise<voi
   }
 });
 
-export const logout = (_req: Request, res: Response): void => {
-  res.status(204).send();
-};
-
-export const eu = assincrono(async (req: Request, res: Response): Promise<void> => {
-  const id = req.autenticacao?.sub;
-  if (id === undefined) {
-    res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Token invalido" } });
-    return;
+export const logout = assincrono(async (req: Request, res: Response): Promise<void> => {
+  const token = req.autenticacao;
+  if (token) {
+    await revogarSessoes(token.sub, token.versaoSessao);
+    registarAuditoria("auth.logout", { requestId: res.locals.requestId, utilizadorId: token.sub });
   }
-  res.status(200).json(await servico.obterPorId(id));
+  res.status(204).send();
 });
 
-export const registar = assincrono(async (req: Request, res: Response): Promise<void> => {
-  const { body } = dadosValidados<RegistarUtilizadorRequest>(res);
-  const criado = await servico.registar(body);
-  registarAuditoria("utilizador.registado", {
+export const eu = (req: Request, res: Response): void => {
+  res.status(200).json(servico.mapearUtilizador(req.utilizador!));
+};
+
+export const verificarBootstrap = (req: Request, _res: Response, next: NextFunction): void => {
+  servico.validarSegredoBootstrap(req.header("Authorization"));
+  next();
+};
+
+export const bootstrap = assincrono(async (_req: Request, res: Response): Promise<void> => {
+  const { body } = dadosValidados<AutenticarUtilizadorRequest>(res);
+  const criado = await servico.inicializarAdmin(body);
+  registarAuditoria("auth.bootstrap_admin", {
     requestId: res.locals.requestId,
-    atorId: req.autenticacao?.sub ?? null,
     utilizadorId: criado.id
   });
   res.status(201).json(criado);

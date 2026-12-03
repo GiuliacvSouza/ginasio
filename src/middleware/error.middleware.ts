@@ -104,6 +104,21 @@ export function manipuladorErros(
   }
 
   const codigo = codigoPostgres(erro);
+  const esquema = codigo === "42P01" || codigo === "42703";
+  const indisponivel = codigo !== undefined && (
+    /^(08|28)/.test(codigo) ||
+    ["3D000", "57P01", "57P02", "57P03", "53300", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND",
+      "ETIMEDOUT", "EAI_AGAIN", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"].includes(codigo)
+  );
+  const timeoutBd = erro instanceof Error && [
+    "Query read timeout", "Connection terminated due to connection timeout"
+  ].includes(erro.message);
+  if (esquema || indisponivel || timeoutBd) {
+    const code = esquema ? "DATABASE_SCHEMA_INCOMPATIVEL" : "DATABASE_UNAVAILABLE";
+    console.error(JSON.stringify({ tipo: "database", evento: code, codigo, requestId, metodo: req.method }));
+    res.status(503).json({ error: { code, message: "Base de dados temporariamente indisponivel", requestId } });
+    return;
+  }
   if (codigo === "23505") {
     const conflito = conflitoUnicidade(restricaoPostgres(erro));
     const resposta: ErroResponse = {
@@ -140,7 +155,8 @@ export function manipuladorErros(
     requestId,
     metodo: req.method,
     rota: req.route?.path,
-    categoria: erro instanceof Error ? erro.constructor.name : "desconhecido"
+    categoria: erro instanceof Error ? erro.constructor.name : "desconhecido",
+    codigo: codigo && /^[A-Z0-9_]{1,48}$/.test(codigo) ? codigo : undefined
   }));
   const resposta: ErroResponse = {
     error: {

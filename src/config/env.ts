@@ -19,6 +19,8 @@ const esquemaAmbiente = z
     JWT_EXPIRES_IN_SEGUNDOS: z.coerce.number().int().positive().default(3600),
     JWT_ISSUER: z.string().min(1).default("api-clientes"),
     JWT_AUDIENCE: z.string().min(1).default("mendix"),
+    ADMIN_BOOTSTRAP_SECRET: z.union([z.literal(""), z.string().regex(/^[A-Za-z0-9_-]{32,128}$/)]).default(""),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
     LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
     LOGIN_WINDOW_MS: z.coerce.number().int().positive().default(900000),
     VENDUS_MODE: z.enum(["mock", "live"]).default("mock"),

@@ -14,6 +14,7 @@ export interface ConsultaClientes {
   pageSize: number;
   estado?: EstadoCliente;
   q?: string;
+  pesquisarEmail?: boolean;
 }
 
 export async function listarClientes(consulta: ConsultaClientes): Promise<ListaPaginada<ClienteResponse>> {

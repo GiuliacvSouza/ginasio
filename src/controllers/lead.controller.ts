@@ -2,26 +2,31 @@ import type { Request, Response } from "express";
 import { dadosValidados } from "../middleware/validate.middleware";
 import * as servico from "../services/lead.service";
 import type { ConsultaLeads } from "../services/lead.service";
-import type { AtualizarLeadRequest, CriarLeadRequest } from "../types/lead.types";
+import type { AtualizarLeadRequest, CriarLeadRequest, LeadResponse } from "../types/lead.types";
 import { assincrono } from "../utils/async-handler";
 import { registarAuditoria } from "../utils/audit";
 import { HttpError } from "../utils/http-error";
 
-export const listar = assincrono(async (_req: Request, res: Response): Promise<void> => {
+function limitarEmail(lead: LeadResponse) {
+  return { ...lead, email: null };
+}
+
+export const listar = assincrono(async (req: Request, res: Response): Promise<void> => {
   const { query } = dadosValidados<unknown, ConsultaLeads>(res);
-  res.status(200).json(await servico.listarLeads(query));
+  const lista = await servico.listarLeads(query);
+  res.json(req.utilizador?.perfil === "VISUALIZADOR" ? { ...lista, data: lista.data.map(limitarEmail) } : lista);
 });
 
-export const listarPorCliente = assincrono(async (_req: Request, res: Response): Promise<void> => {
+export const listarPorCliente = assincrono(async (req: Request, res: Response): Promise<void> => {
   const { query, params } = dadosValidados<unknown, ConsultaLeads, { id: number }>(res);
-  res
-    .status(200)
-    .json(await servico.listarLeadsPorCliente(params.id, query.page, query.pageSize));
+  const lista = await servico.listarLeadsPorCliente(params.id, query.page, query.pageSize);
+  res.json(req.utilizador?.perfil === "VISUALIZADOR" ? { ...lista, data: lista.data.map(limitarEmail) } : lista);
 });
 
-export const obter = assincrono(async (_req: Request, res: Response): Promise<void> => {
+export const obter = assincrono(async (req: Request, res: Response): Promise<void> => {
   const { params } = dadosValidados<unknown, unknown, { id: number }>(res);
-  res.status(200).json(await servico.obterLead(params.id));
+  const lead = await servico.obterLead(params.id);
+  res.json(req.utilizador?.perfil === "VISUALIZADOR" ? limitarEmail(lead) : lead);
 });
 
 export const criar = assincrono(async (req: Request, res: Response): Promise<void> => {

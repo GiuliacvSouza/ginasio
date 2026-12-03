@@ -9,7 +9,7 @@ export interface VendusCliente {
 }
 
 export interface VendusDocumento {
-  id: number;
+  id: number | string;
   number: string;
   type: string;
   status: string;

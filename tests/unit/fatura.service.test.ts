@@ -25,6 +25,7 @@ describe("servico de faturas", () => {
       id: 2,
       cliente_id: 1,
       vendus_documento_id: null,
+      simulada: false,
       desconto_percentagem: "12.50" as unknown as number,
       emitida_em: "2026-01-01T00:00:00.000Z"
     });

@@ -10,9 +10,6 @@ async function main() {
   if (!connectionString) {
     throw new Error("Defina MIGRATION_DATABASE_URL ou DATABASE_URL");
   }
-  if (new URL(connectionString).hostname.split(".")[0].endsWith("-pooler")) {
-    throw new Error("Use uma ligacao direta em MIGRATION_DATABASE_URL para o lock de sessao");
-  }
   const pool = new Pool({
     connectionString,
     ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined,
@@ -23,8 +20,9 @@ async function main() {
   let client;
   try {
     client = await pool.connect();
-    await client.query("SET lock_timeout = '30s'");
-    await client.query("SELECT pg_advisory_lock(hashtext($1)::bigint)", ["api_clientes_migrations"]);
+    await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '30s'");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", ["api_clientes_migrations"]);
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.schema_migrations (
         name varchar(255) PRIMARY KEY,
@@ -36,6 +34,7 @@ async function main() {
       .filter((file) => file.endsWith(".sql"))
       .sort();
 
+    const novas = [];
     for (const file of files) {
       const applied = await client.query("SELECT 1 FROM public.schema_migrations WHERE name = $1", [file]);
       if (applied.rowCount) {
@@ -44,17 +43,15 @@ async function main() {
       }
 
       const sql = await readFile(join(migrationsDirectory, file), "utf8");
-      try {
-        await client.query("BEGIN");
-        await client.query(sql);
-        await client.query("INSERT INTO public.schema_migrations (name) VALUES ($1)", [file]);
-        await client.query("COMMIT");
-        console.log(`[migrate] aplicada: ${file}`);
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      }
+      await client.query(sql);
+      await client.query("INSERT INTO public.schema_migrations (name) VALUES ($1)", [file]);
+      novas.push(file);
     }
+    await client.query("COMMIT");
+    for (const file of novas) console.log(`[migrate] aplicada: ${file}`);
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
   } finally {
     if (client) {
       client.release(true);
@@ -64,6 +61,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`[migrate] falhou: ${error instanceof Error ? error.message : "erro desconhecido"}`);
+  const codigo = typeof error?.code === "string" && /^[A-Z0-9_]+$/.test(error.code) ? error.code : "CONFIG_OU_MIGRACAO";
+  console.error(`[migrate] falhou: ${codigo}`);
   process.exitCode = 1;
 });

@@ -15,6 +15,7 @@ export function criarApp(): Express {
     .filter((origem) => origem.length > 0);
 
   app.disable("x-powered-by");
+  app.set("trust proxy", env.TRUST_PROXY_HOPS || false);
   app.use(identificadorPedido);
   app.use(helmet());
   app.use(

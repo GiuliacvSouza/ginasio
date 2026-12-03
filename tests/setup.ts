@@ -16,6 +16,7 @@ if (process.env.RUN_DB_TESTS === "1") {
 }
 process.env.CORS_ORIGINS ??= "http://localhost:8080";
 process.env.JWT_SECRET ??= "test-secret-with-at-least-32-characters";
+process.env.ADMIN_BOOTSTRAP_SECRET ??= "bootstrap-secret-used-only-in-local-test";
 process.env.JWT_EXPIRES_IN_SEGUNDOS ??= "3600";
 process.env.LOGIN_MAX_ATTEMPTS ??= "5";
 process.env.LOGIN_WINDOW_MS ??= "900000";

@@ -19,6 +19,8 @@ const hash = bcrypt.hashSync("palavra-passe-longa", 10);
 const utilizador = {
   id: 7,
   username: "mendix.user",
+  perfil: "GESTOR" as const,
+  versao_sessao: 0,
   password_hash: hash,
   criado_em: "2026-01-01T10:00:00.000Z"
 };
@@ -33,6 +35,7 @@ describe("servico de autenticacao", () => {
     expect(publico).toEqual({
       id: 7,
       username: "mendix.user",
+      perfil: "GESTOR",
       criadoEm: "2026-01-01T10:00:00.000Z"
     });
     expect(JSON.stringify(publico)).not.toContain("password_hash");

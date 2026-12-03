@@ -1,7 +1,7 @@
 import { query } from "../config/database";
 import type { Fatura } from "../types/fatura.types";
 
-const COLUNAS = "id, cliente_id, vendus_documento_id, desconto_percentagem, emitida_em";
+const COLUNAS = "id, cliente_id, vendus_documento_id, desconto_percentagem, emitida_em, simulada";
 
 export interface OpcoesListagemFaturas {
   page: number;
@@ -46,6 +46,22 @@ export async function encontrarPorId(id: number): Promise<Fatura | null> {
   return linhas[0] ?? null;
 }
 
+export async function encontrarSimuladaPorDocumento(id: string): Promise<Fatura | null> {
+  const [linha] = await query<Fatura>(
+    `SELECT ${COLUNAS} FROM public.fatura WHERE vendus_documento_id = $1 AND simulada`, [id]
+  );
+  return linha ?? null;
+}
+
+export async function criarSimulada(clienteId: number, documentoId: string, desconto: number): Promise<Fatura | null> {
+  const [linha] = await query<Fatura>(
+    `INSERT INTO public.fatura (cliente_id, vendus_documento_id, desconto_percentagem, simulada)
+     VALUES ($1, $2, $3, true) ON CONFLICT (vendus_documento_id) DO NOTHING RETURNING ${COLUNAS}`,
+    [clienteId, documentoId, desconto]
+  );
+  return linha ?? null;
+}
+
 export async function criar(dados: {
   clienteId: number;
   vendusDocumentoId?: string | null;
@@ -72,7 +88,7 @@ export async function atualizarDesconto(
   descontoPercentagem: number
 ): Promise<Fatura | null> {
   const linhas = await query<Fatura>(
-    `UPDATE public.fatura SET desconto_percentagem = $2 WHERE id = $1 RETURNING ${COLUNAS}`,
+    `UPDATE public.fatura SET desconto_percentagem = $2 WHERE id = $1 AND NOT simulada RETURNING ${COLUNAS}`,
     [id, descontoPercentagem]
   );
   return linhas[0] ?? null;

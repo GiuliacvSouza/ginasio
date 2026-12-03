@@ -1,4 +1,3 @@
-import bcrypt from "bcrypt";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { criarApp } from "../../src/app";
@@ -14,14 +13,23 @@ const username = `teste_${sufixo}`;
 const nif = String(100000000 + (sufixo % 899999999)).slice(0, 9);
 let token = "";
 let clienteId = 0;
+let adminId = 0;
+const prefixoUtilizador = `audit_${sufixo}`;
+const password = "palavra-passe-de-teste";
 
 describeBd("integracao com PostgreSQL", () => {
   beforeAll(async () => {
-    const hash = await bcrypt.hash("palavra-passe-de-teste", 10);
-    await pool.query(
-      "INSERT INTO public.utilizador (username, password_hash) VALUES ($1, $2)",
-      [username, hash]
-    );
+    const bootstrap = () => request(app).post("/api/v1/auth/bootstrap-admin")
+      .set("Authorization", `Bootstrap ${env.ADMIN_BOOTSTRAP_SECRET}`).send({ username, password });
+    const invalid = await request(app).post("/api/v1/auth/bootstrap-admin").send({ username, password });
+    expect(invalid.status).toBe(401);
+    const iniciais = await Promise.all([bootstrap(), bootstrap()]);
+    expect(iniciais.map(resposta => resposta.status).sort()).toEqual([201, 409]);
+    expect(iniciais.find(resposta => resposta.status === 409)?.body.error.code).toBe("BOOTSTRAP_CONCLUIDO");
+    const criado = iniciais.find(resposta => resposta.status === 201)?.body;
+    expect(criado).toMatchObject({ username, perfil: "ADMIN" });
+    expect(criado).not.toHaveProperty("password_hash");
+    adminId = criado.id;
     const resposta = await request(app)
       .post("/api/v1/auth/login")
       .send({ username, password: "palavra-passe-de-teste" });
@@ -34,6 +42,7 @@ describeBd("integracao com PostgreSQL", () => {
     await pool.query("DELETE FROM public.lead WHERE indicado_por_id = $1", [clienteId]);
     await pool.query("DELETE FROM public.cliente WHERE id = $1", [clienteId]);
     await pool.query("DELETE FROM public.utilizador WHERE username = $1", [username]);
+    await pool.query("DELETE FROM public.utilizador WHERE left(username, length($1)) = $1", [prefixoUtilizador]);
     await fecharBaseDados();
   });
 
@@ -195,5 +204,98 @@ describeBd("integracao com PostgreSQL", () => {
     const bloqueadas = respostas.filter(({ status }) => status === 429);
     expect(bloqueadas).toHaveLength(2);
     expect(Number(bloqueadas[0].headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  it("faz CRUD de utilizadores, aplica RBAC e revoga sessoes", async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const gestorNome = prefixoUtilizador + "_gestor";
+    const criarConta = (nome: string, perfil?: string) =>
+      request(app).post("/api/v1/utilizadores").set(auth).send({ username: nome, password, perfil });
+    const sair = (jwt: string) => request(app).post("/api/v1/auth/logout").set("Authorization", `Bearer ${jwt}`);
+    const loginConta = async (username: string, passwordConta = password) => {
+      const resposta = await request(app).post("/api/v1/auth/login").send({ username, password: passwordConta });
+      expect(resposta.status).toBe(200);
+      return { Authorization: `Bearer ${resposta.body.accessToken}` };
+    };
+    const gestor = await criarConta(gestorNome, "GESTOR");
+    const viewer = await criarConta(prefixoUtilizador + "_viewer");
+    expect(gestor.status).toBe(201);
+    expect(viewer.body.perfil).toBe("VISUALIZADOR");
+    expect((await criarConta(gestorNome, "GESTOR")).body.error.code).toBe("USERNAME_DUPLICADO");
+    expect((await request(app).get("/api/v1/utilizadores?page=1&pageSize=2").set(auth)).body.pagination.pageSize).toBe(2);
+    expect((await request(app).get(`/api/v1/utilizadores/${gestor.body.id}`).set(auth)).body.perfil).toBe("GESTOR");
+    expect((await request(app).delete(`/api/v1/utilizadores/${adminId}`).set(auth)).body.error.code).toBe("ULTIMO_ADMIN");
+    expect((await request(app).patch(`/api/v1/utilizadores/${adminId}`).set(auth).send({ perfil: "GESTOR" })).status).toBe(409);
+
+    await request(app).patch(`/api/v1/clientes/${clienteId}`).set(auth).send({ email: "vista@example.test", estado: "PAGO" }).expect(200);
+    const acessoViewer = await loginConta(viewer.body.username);
+    expect((await request(app).get(`/api/v1/clientes/${clienteId}`).set(acessoViewer)).body.email).toBeNull();
+    expect((await request(app).get("/api/v1/clientes?q=vista%40example.test").set(acessoViewer)).body.pagination.total).toBe(0);
+    expect((await request(app).get(`/api/v1/clientes/${clienteId}/leads`).set(acessoViewer)).body.data[0].email).toBeNull();
+    await request(app).get("/api/v1/faturas").set(acessoViewer).expect(403);
+    await request(app).get("/api/v1/utilizadores").set(acessoViewer).expect(403);
+    await request(app).post("/api/v1/leads").set(acessoViewer).send({}).expect(403);
+
+    const acessoGestor = await loginConta(gestorNome);
+    await request(app).patch(`/api/v1/clientes/${clienteId}`).set(acessoGestor).send({ estado: "CANCELADO" }).expect(403);
+    await request(app).post("/api/v1/clientes").set(acessoGestor).send({ nome: "Ficticio", estado: "PAGO" }).expect(403);
+    await request(app).post("/api/v1/faturas").set(acessoGestor).send({}).expect(403);
+    await request(app).get("/api/v1/integracoes/vendus/estado").set(acessoGestor).expect(403);
+    await request(app).get("/api/v1/faturas").set(acessoGestor).expect(200);
+
+    const novoNome = prefixoUtilizador + "_gestor2";
+    const novaPassword = password + "-nova";
+    await request(app).patch(`/api/v1/utilizadores/${gestor.body.id}`).set(auth)
+      .send({ username: novoNome, password: novaPassword, perfil: "VISUALIZADOR" }).expect(200);
+    await request(app).get("/api/v1/auth/me").set(acessoGestor).expect(401);
+    await request(app).get("/api/v1/health/db").set(acessoGestor).expect(401);
+    const acessoNovo = await loginConta(novoNome, novaPassword);
+    expect((await request(app).get("/api/v1/auth/me").set(acessoNovo)).body.perfil).toBe("VISUALIZADOR");
+    await sair(acessoNovo.Authorization.slice(7)).expect(204);
+    await request(app).get("/api/v1/auth/me").set(acessoNovo).expect(401);
+    await request(app).delete(`/api/v1/utilizadores/${gestor.body.id}`).set(auth).expect(204);
+    await request(app).get(`/api/v1/utilizadores/${gestor.body.id}`).set(auth).expect(404);
+  });
+
+  it("cobre as operacoes autenticadas de clientes, leads, faturas e Vendus", async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    await request(app).get("/health/db").set(auth).expect(200);
+    const temporario = await request(app).post("/api/v1/clientes").set(auth).send({ nome: "Temporario", estado: "NAO_PAGO" }).expect(201);
+    const id = temporario.body.id;
+    const email = `efemero-${sufixo}@example.test`;
+    const lead = await request(app).post("/api/v1/leads").set(auth).send({ email, indicadoPorId: id }).expect(201);
+    const caminho = `/api/v1/leads/${lead.body.id}`;
+    await request(app).get(caminho).set(auth).expect(200);
+    await request(app).get(`/api/v1/leads?indicadoPorId=${id}&estado=NOVO`).set(auth).expect(200);
+    await request(app).patch(caminho).set(auth).send({ estado: "PENDENTE" }).expect(200);
+    await request(app).patch(caminho + "/estado").set(auth).send({ estado: "NOVO" }).expect(409);
+    await request(app).patch(caminho + "/estado").set(auth).send({ estado: "INSCRITO" }).expect(200);
+    for (let n = 1; n <= 3; n++) {
+      const tentativa = await request(app).post(caminho + "/tentativas-contacto").set(auth).send({}).expect(200);
+      expect(tentativa.body.tentativasContacto).toBe(n);
+    }
+    await request(app).post(caminho + "/tentativas-contacto").set(auth).send({}).expect(409);
+    await request(app).delete(caminho).set(auth).expect(204);
+    await request(app).delete(`/api/v1/clientes/${id}`).set(auth).expect(204);
+
+    const fatura = await request(app).post("/api/v1/faturas").set(auth).send({ clienteId, descontoPercentagem: 0 }).expect(201);
+    await request(app).get(`/api/v1/faturas/${fatura.body.id}`).set(auth).expect(200);
+    await request(app).patch(`/api/v1/faturas/${fatura.body.id}`).set(auth).send({ descontoPercentagem: 100 }).expect(200);
+    const lista = await request(app).get(`/api/v1/faturas?clienteId=${clienteId}`).set(auth).expect(200);
+    expect(lista.body.data.find((item: { id: number }) => item.id === fatura.body.id)?.descontoPercentagem).toBe(100);
+    const estado = await request(app).get("/api/v1/integracoes/vendus/estado").set(auth).expect(200);
+    expect(estado.body.fiscalOperationsEnabled).toBe(false);
+    const vendus = "/api/v1/integracoes/vendus/faturas";
+    const simulacao = { simular: true, clienteId, referenciaOperacao: `audit-${sufixo}`, descontoPercentagem: 12.34 };
+    const enviar = () => request(app).post(vendus).set(auth).send(simulacao);
+    const resultados = await Promise.all([enviar(), enviar()]);
+    expect(resultados.map(resposta => resposta.status).sort()).toEqual([200, 201]);
+    const local = resultados[0].body.fatura;
+    expect(resultados[1].body.fatura.id).toBe(local.id);
+    expect(resultados[0].body.simulado).toBe(true);
+    await request(app).post(vendus).set(auth).send({ ...simulacao, descontoPercentagem: 50 }).expect(409);
+    await request(app).get(`${vendus}/${local.vendusDocumentoId}/estado`).set(auth).expect(200);
+    await request(app).patch(`/api/v1/faturas/${local.id}`).set(auth).send({ descontoPercentagem: 90 }).expect(409);
+    await request(app).post(vendus).set(auth).expect(501);
   });
 });

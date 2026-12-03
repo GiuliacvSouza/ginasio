@@ -5,6 +5,10 @@ CREATE TABLE IF NOT EXISTS public.utilizador (
     username varchar(100) NOT NULL,
     password_hash varchar(255) NOT NULL,
     criado_em timestamptz NOT NULL DEFAULT now(),
+    perfil varchar(20) NOT NULL DEFAULT 'VISUALIZADOR',
+    versao_sessao integer NOT NULL DEFAULT 0,
+    CONSTRAINT ck_utilizador_perfil CHECK (perfil IN ('ADMIN', 'GESTOR', 'VISUALIZADOR')),
+    CONSTRAINT ck_utilizador_versao_sessao CHECK (versao_sessao >= 0),
     CONSTRAINT uq_utilizador_username UNIQUE (username),
     CONSTRAINT ck_utilizador_username_nao_vazio CHECK (length(btrim(username)) > 0),
     CONSTRAINT ck_utilizador_password_hash_nao_vazio CHECK (length(btrim(password_hash)) > 0)
@@ -59,6 +63,12 @@ CREATE TABLE IF NOT EXISTS public.fatura (
     vendus_documento_id varchar(100),
     desconto_percentagem numeric(5,2) NOT NULL DEFAULT 0,
     emitida_em timestamptz NOT NULL DEFAULT now(),
+    simulada boolean NOT NULL DEFAULT false,
+    CONSTRAINT ck_fatura_simulada_documento CHECK (
+        NOT simulada OR (
+            vendus_documento_id IS NOT NULL AND vendus_documento_id ~ '^MOCK-[A-Za-z0-9_-]{1,64}$'
+        )
+    ),
     CONSTRAINT uq_fatura_vendus_documento_id UNIQUE (vendus_documento_id),
     CONSTRAINT fk_fatura_cliente FOREIGN KEY (cliente_id)
         REFERENCES public.cliente (id) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -72,6 +82,7 @@ CREATE TABLE IF NOT EXISTS public.fatura (
 
 CREATE INDEX IF NOT EXISTS idx_lead_indicado_por_id ON public.lead (indicado_por_id);
 CREATE INDEX IF NOT EXISTS idx_lead_estado ON public.lead (estado);
+CREATE INDEX IF NOT EXISTS idx_lead_contacto_pendente ON public.lead (estado, data_ultimo_contacto);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_email_lower ON public.lead (lower(email));
 CREATE INDEX IF NOT EXISTS idx_fatura_cliente_id ON public.fatura (cliente_id);
 CREATE INDEX IF NOT EXISTS idx_fatura_emitida_em ON public.fatura (emitida_em);

@@ -42,7 +42,10 @@ api-clientes/
 ├── database/
 │   ├── migrations/
 │   │   ├── 001_initial_schema.sql
-│   │   └── 002_lead_data_ultimo_contacto.sql
+│   │   ├── 002_lead_data_ultimo_contacto.sql
+│   │   ├── 003_lead_email_case_insensitive.sql
+│   │   ├── 004_utilizador_rbac.sql
+│   │   └── 005_fatura_simulada.sql
 │   └── schema.sql
 ├── docs/
 │   ├── API_ENDPOINTS.md
@@ -170,7 +173,9 @@ npm start
 | `NODE_ENV` | `development` | não | `development`, `test` ou `production` |
 | `PORT` | `3000` | não | Porta HTTP |
 | `DATABASE_URL` | `postgresql://app_user:change-me@localhost:5432/api_clientes` | sim | Ligação PostgreSQL |
-| `MIGRATION_DATABASE_URL` | URL PostgreSQL direta | com URL pooled | Ligação usada pelo runner de migrações |
+| `MIGRATION_DATABASE_URL` | URL PostgreSQL com autorização DDL | não | Alternativa à `DATABASE_URL` só para migrações |
+| `ADMIN_BOOTSTRAP_SECRET` | Aleatório de 32 bytes em base64url | só no primeiro arranque administrativo | Segredo temporário de bootstrap |
+| `TRUST_PROXY_HOPS` | `0` | não | Número exato de proxies de confiança; configurar apenas após verificar a topologia |
 | `DB_SSL` | `false` | não | Ativa SSL com verificação de certificado |
 | `CORS_ORIGINS` | `http://localhost:8080` | não | Lista separada por vírgulas; vazia desativa CORS |
 | `JWT_SECRET` | texto aleatório com 32+ caracteres | sim | Assinatura HS256 |
@@ -221,22 +226,15 @@ SELECT count(*) AS grupos_duplicados
 FROM (SELECT lower(email) FROM public.lead GROUP BY lower(email) HAVING count(*) > 1) AS grupos;
 ```
 
-- **Neon.** Configure `DATABASE_URL` com TLS e use a ligação direta em `MIGRATION_DATABASE_URL` para o advisory lock de sessão. A API pode usar a ligação pooled. Antes de migrar, valide numa branch de teste e confirme o ponto de restauro. [Ligações diretas e pooled no Neon](https://neon.com/docs/connect/connection-pooling)
-- **Render.** Use `npm ci && npm run build` para build, `npm run migrate` como pre-deploy onde suportado e `npm start` para arranque. Nos serviços sem pre-deploy execute as migrações separadamente antes de publicar a nova versão. Configure `/health` como sonda, use o `PORT` do Render e guarde as credenciais nas variáveis do serviço. O Render termina HTTPS para tráfego público. [Serviços web](https://render.com/docs/web-services) · [Etapas de deploy](https://render.com/docs/deploys)
+- **Neon.** Preserve `DATABASE_URL` com TLS. O runner usa um advisory lock de transação, compatível com ligações diretas e pooled. Configure `MIGRATION_DATABASE_URL` se a conta da API tiver permissões inferiores às exigidas para DDL. As alterações pendentes são aplicadas numa transação. [Ligações diretas e pooled no Neon](https://neon.com/docs/connect/connection-pooling)
+- **Render.** Para o serviço existente, branch `main`, Build Command `npm ci && npm run build`, Start Command `npm run start:render` e Health Check Path `/health`. Em alternativa, nos planos com Pre-Deploy Command, use `npm run migrate` nesse passo e `npm start` no arranque. Use um único dos caminhos. Preserve `DATABASE_URL` e `JWT_SECRET`, configure `DB_SSL=true` e mantenha `VENDUS_MODE=mock`, `VENDUS_DOCUMENT_MODE=tests` e `EMAIL_ENABLED=false` na validação publicada. O Render fornece `PORT` e, no deploy ligado ao Git, `RENDER_GIT_COMMIT`. [Serviços web](https://render.com/docs/web-services) · [Etapas de deploy](https://render.com/docs/deploys)
 - **MailHog local.** Use SMTP em `localhost:1025` e abra a caixa de entrada em `http://localhost:8025`. Ative `EMAIL_ENABLED=true` depois de configurar o SMTP e use endereços de teste. O ciclo inicial arranca após cinco segundos e os lembretes seguintes respeitam pelo menos 72 horas quando a data do último contacto é conhecida. São admitidas até três tentativas. A confirmação SMTP pode anteceder uma falha no commit, o que permite um reenvio no ciclo seguinte.
 
-### Criar utilizador inicial
+### Inicializar o primeiro administrador
 
-`POST /api/v1/utilizadores` não está exposto até definir perfis. Crie o primeiro utilizador diretamente na base de dados.
+Configure `ADMIN_BOOTSTRAP_SECRET` com 32 bytes aleatórios codificados em base64url. Um exemplo de geração local é `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Guarde o valor como segredo do Render. Envie `POST /api/v1/auth/bootstrap-admin`, com `Authorization: Bootstrap <segredo>`, `Content-Type: application/json` e um objeto JSON com `username` e `password`. Use HTTPS para pedidos remotos e uma palavra-passe própria do administrador. Após `201`, remova o segredo do serviço. Um novo bootstrap válido após sucesso recebe `409 BOOTSTRAP_CONCLUIDO` enquanto o último administrador permanecer protegido pela API.
 
-```bash
-node -e "console.log(require('bcrypt').hashSync('palavra-passe-longa', 12))"
-```
-
-```sql
-INSERT INTO public.utilizador (username, password_hash)
-VALUES ('mendix.user', '<hash-gerado>');
-```
+As contas anteriores à migração recebem `VISUALIZADOR`. O CRUD de utilizadores exige ADMIN. O perfil e a revogação de sessão são verificados na base de dados. Consulte a [matriz de permissões](docs/API_ENDPOINTS.md#6-autenticação-e-permissões).
 
 ## Convenções da API
 
@@ -284,17 +282,13 @@ VALUES ('mendix.user', '<hash-gerado>');
 | GET | `/api/v1/integracoes/vendus/estado` | IMPLEMENTADO |
 | GET | `/api/v1/health/db` e `/health/db` | IMPLEMENTADO · JWT |
 | GET | `/api/v1/integracoes/vendus/faturas/:id/estado` | MOCK · ID de documento externo |
-| POST | `/api/v1/integracoes/vendus/faturas` | BLOQUEADO · 501 |
+| POST | `/api/v1/integracoes/vendus/faturas` | Simulação local · 501 para emissão fiscal |
 
 `DELETE /api/v1/clientes/:id` devolve `409 CLIENTE_COM_DEPENDENCIAS` se o cliente tiver leads ou faturas, conforme decisão confirmada. Os lembretes a leads são processados por um agendador in-process quando `EMAIL_ENABLED=true`; a emissão fiscal Vendus continua bloqueada com `501`.
 
-### Planeados
+### Administração e integração
 
-- Utilizadores: `POST`, `GET`, `GET /:id`, `PATCH /:id`, `DELETE /:id`, dependentes da matriz de perfis.
-- Descontos automáticos por indicações, dependentes de decisão de negócio.
-- Emissão fiscal real no ERP, dependente de decisão e validação externa.
-
-O contrato completo está em `docs/openapi.yaml` e `docs/API_ENDPOINTS.md`.
+As cinco operações de gestão de utilizadores estão disponíveis para ADMIN. O [OpenAPI](docs/openapi.yaml) e o [catálogo](docs/API_ENDPOINTS.md) enumeram as 35 operações. Em Vendus mock, a rota de emissão grava uma simulação local mediante `simular: true`, `clienteId` e `referenciaOperacao`. A emissão fiscal real permanece desativada.
 
 ## Exemplos rápidos
 
@@ -359,7 +353,7 @@ Estado atual:
 - Modo predefinido: `VENDUS_MODE=mock`.
 - A sincronização mock atribui um identificador por cliente, persiste-o e reutiliza vínculos existentes. A consulta mock devolve um documento sintético pelo ID externo.
 - A criação de vínculos e a consulta de documentos em `live` devolvem 501.
-- `VendusService.emitirDocumento()` lança `501` deliberadamente.
+- A emissão fiscal devolve `501`. A simulação explícita persiste uma fatura com `simulada: true` e referencia `MOCK-`.
 - Nenhuma chamada fiscal real, cancelamento ou emissão em `normal` foi executada.
 - Em `live`, a chave fica apenas no backend e nunca aparece em logs, DTOs ou respostas.
 
@@ -385,10 +379,10 @@ Detalhes em `docs/INTEGRACAO_VENDUS.md`.
 5. Ausência de escalões de desconto por quantidade de indicações.
 6. Momento de atribuição do desconto.
 7. Política completa de eliminação de clientes; bloqueio com dependências já decidido.
-8. Perfis e permissões por endpoint.
+8. Revisão da matriz de perfis mínima já aplicada.
 9. Confirmação de email e validação de checksum do NIF.
 10. Tipo do identificador Vendus: `int` externo vs `varchar(100)` local.
-11. Blacklist de tokens no logout e duração das sessões.
+11. Duração de sessões. O logout autenticado revoga a versão de sessão em uso.
 12. Substituir o limitador de login em memória por Redis em produção.
 13. Confirmação final das transições de estado do lead.
 14. Operações fiscais no Vendus: credenciais, mapeamento e aprovação de `mode: tests`.

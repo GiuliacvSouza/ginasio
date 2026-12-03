@@ -66,7 +66,7 @@ export class VendusClient {
   async obterDocumento(id: string): Promise<VendusDocumento> {
     if (this.mode === "mock") {
       return {
-        id: Number(id),
+        id: id.startsWith("MOCK-") ? id : Number(id),
         number: `FT MOCK/${id}`,
         type: "FT",
         status: "N",

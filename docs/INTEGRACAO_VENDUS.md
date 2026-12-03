@@ -2,7 +2,7 @@
 
 ## 1. Estado atual
 
-A integração está **preparada e isolada**, mas **nenhuma operação fiscal real é executada**. Modo predefinido: `VENDUS_MODE=mock`. As rotas de sincronização/emissão estão planeadas, não registadas. O único endpoint registado é `GET /api/v1/integracoes/vendus/estado`.
+A API opera em mock por omissão. O estado da integração, a sincronização, a consulta de documentos simulados e a rota de emissão estão registados. A emissão fiscal e as chamadas reais a clientes e documentos devolvem 501 enquanto a integração live aguarda aprovação.
 
 ## 2. Factos confirmados na documentação oficial
 
@@ -47,8 +47,9 @@ src/integrations/vendus/
 - `VendusService`:
   - `estado()` — devolve modo, URL base, modo de documento e `fiscalOperationsEnabled: false`.
   - `sincronizarCliente()` — em mock procura/cria cliente e devolve identificador; em **live** devolve `501` até aprovação; reutiliza identificador já gravado para evitar duplicação.
-  - `estadoDocumento()` — leitura (`GET /documents/:id/`), preparada para modo mock e live.
-  - `emitirDocumento()` — lança `501` deliberadamente; nenhuma chamada fiscal é feita.
+  - `estadoDocumento()` — devolve um documento sintético em mock. A consulta em live devolve 501.
+  - `simularDocumento()` — persiste um registo de fatura simulado com referência única. A mesma referência e os mesmos dados devolvem o registo anterior.
+  - `emitirDocumento()` — devolve 501 para pedidos de emissão fiscal.
 - Mapa de duplicação previsto: pesquisa por `fiscal_id` (NIF) e uso de `external_reference` (`CLIENTE_LOCAL_<id>`), ambos suportados pela API v1.1.
 
 ## 5. Modo mock
@@ -56,9 +57,11 @@ src/integrations/vendus/
 Ativar com `VENDUS_MODE=mock` (predefinido). Não abre sockets:
 
 - `procurarClientePorNif()` devolve `[]`.
-- `criarCliente()` devolve `id: 900001`.
+- `criarCliente()` gera um identificador a partir do ID local. A sincronização persiste e reutiliza esse valor. Associações históricas exigem revisão antes de ativar o modo live.
 - `obterDocumento()` devolve documento sintético com `status: "N"`.
 - Testes executados: estado sem segredos, sincronização criada, reutilização de identificador, exigência de NIF e bloqueio de emissão (`501`).
+
+O endpoint `POST /api/v1/integracoes/vendus/faturas` exige ADMIN e um opt-in `simular: true`, `clienteId`, `referenciaOperacao` e, opcionalmente, desconto. A resposta inclui `simulado: true`; a referência `MOCK-<referenciaOperacao>` pode ser consultada pela rota de estado. O desconto fica fixo para preservar a idempotência e a consulta.
 
 ## 6. Variáveis de ambiente
 

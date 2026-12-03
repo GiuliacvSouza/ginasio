@@ -6,6 +6,7 @@ export function mapearFatura(fatura: Fatura): FaturaResponse {
     clienteId: fatura.cliente_id,
     vendusDocumentoId: fatura.vendus_documento_id,
     descontoPercentagem: Number(fatura.desconto_percentagem),
-    emitidaEm: fatura.emitida_em
+    emitidaEm: fatura.emitida_em,
+    simulada: fatura.simulada
   };
 }

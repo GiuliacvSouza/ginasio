@@ -4,7 +4,7 @@
 
 O modelo abaixo **conserva rigorosamente o DER original** de quatro entidades: UTILIZADOR, CLIENTE, LEAD e FATURA. Todas as sugestões de evolução estão separadas na secção 7 e em `DECISOES_PENDENTES.md` e **não foram implementadas**.
 
-A implementação física está em `database/schema.sql` e na migração `database/migrations/001_initial_schema.sql`.
+A implementação física está em `database/schema.sql` e nas migrações `database/migrations/001_initial_schema.sql` e `002_lead_data_ultimo_contacto.sql`.
 
 ## 2. UTILIZADOR
 
@@ -56,6 +56,7 @@ Pessoa indicada por um cliente, que poderá posteriormente inscrever-se.
 | `indicado_em` | `timestamptz` | `NOT NULL DEFAULT now()` | Data da indicação |
 | `estado` | `varchar(20)` | `NOT NULL DEFAULT 'NOVO'`, CHECK | Estado do lead |
 | `tentativas_contacto` | `smallint` | `NOT NULL DEFAULT 0`, CHECK 0–3 | Contagem de tentativas |
+| `data_ultimo_contacto` | `timestamptz` | opcional, migração `002` | Data do último email de lembrete enviado |
 
 - **PK:** `id`. **FK:** `lead.indicado_por_id → cliente.id` (`ON DELETE RESTRICT ON UPDATE CASCADE`).
 - **UNIQUE:** `email` (conforme modelo original).
@@ -135,3 +136,10 @@ Os oito pontos abaixo vêm explicitamente da especificação e **não foram alte
 8. **É necessário confirmar as permissões de cada perfil** — não existem papéis no DER; a API protege com autenticação, sem autorização fina.
 
 A confirmação de email do cliente, o checksum do NIF e a eventual UNIQUE em `vendus_cliente_id` são recomendações adicionais, também pendentes.
+
+
+## Campos acrescentados pelas migrações 004 e 005
+
+- `utilizador.perfil` admite ADMIN, GESTOR e VISUALIZADOR. Contas já existentes recebem VISUALIZADOR.
+- `utilizador.versao_sessao` começa em zero e aumenta quando é necessário revogar sessões.
+- `fatura.simulada` começa a falso. Faturas simuladas usam o prefixo reservado `MOCK-` em `vendus_documento_id`.
