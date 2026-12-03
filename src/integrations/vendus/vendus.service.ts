@@ -49,11 +49,14 @@ export class VendusService {
       email: cliente.email ?? undefined,
       address: cliente.morada ?? undefined,
       external_reference: `CLIENTE_LOCAL_${cliente.id}`
-    });
+    }, cliente.id);
     return { vendusClienteId: String(criado.id), criado: true };
   }
 
   async estadoDocumento(id: string): Promise<VendusDocumento> {
+    if (this.client.estado.mode === "live") {
+      throw new HttpError(501, "INTEGRACAO_PENDENTE", "Consulta real pendente de validacao e aprovacao");
+    }
     return this.client.obterDocumento(id);
   }
 

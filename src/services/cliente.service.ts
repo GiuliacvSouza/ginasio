@@ -24,7 +24,7 @@ export async function listarClientes(consulta: ConsultaClientes): Promise<ListaP
       page: consulta.page,
       pageSize: consulta.pageSize,
       total,
-      totalPages: Math.max(1, Math.ceil(total / consulta.pageSize))
+      totalPages: Math.ceil(total / consulta.pageSize)
     }
   };
 }
@@ -38,26 +38,34 @@ export async function obterCliente(id: number): Promise<ClienteResponse> {
 }
 
 export async function criarCliente(dados: CriarClienteRequest): Promise<ClienteResponse> {
-  return mapearCliente(await repositorio.criar(dados));
+  return mapearCliente(
+    await repositorio.criar({
+      ...dados,
+      email: dados.email === undefined || dados.email === null
+        ? dados.email
+        : dados.email.trim().toLowerCase()
+    })
+  );
 }
 
 export async function atualizarCliente(
   id: number,
   dados: AtualizarClienteRequest
 ): Promise<ClienteResponse> {
-  const existente = await repositorio.encontrarPorId(id);
-  if (!existente) {
+  const normalizados = {
+    ...dados,
+    ...(dados.email === undefined || dados.email === null
+      ? {}
+      : { email: dados.email.trim().toLowerCase() })
+  };
+  const atualizado = await repositorio.atualizar(id, normalizados);
+  if (!atualizado) {
     throw new HttpError(404, "CLIENTE_NAO_ENCONTRADO", "Cliente nao encontrado");
   }
-  const atualizado = await repositorio.atualizar(id, dados);
   return mapearCliente(atualizado);
 }
 
 export async function eliminarCliente(id: number): Promise<void> {
-  const existente = await repositorio.encontrarPorId(id);
-  if (!existente) {
-    throw new HttpError(404, "CLIENTE_NAO_ENCONTRADO", "Cliente nao encontrado");
-  }
   const dependencias = await repositorio.contarDependencias(id);
   if (dependencias.faturas > 0 || dependencias.leads > 0) {
     throw new HttpError(
@@ -67,5 +75,7 @@ export async function eliminarCliente(id: number): Promise<void> {
       dependencias
     );
   }
-  await repositorio.eliminar(id);
+  if (!(await repositorio.eliminar(id))) {
+    throw new HttpError(404, "CLIENTE_NAO_ENCONTRADO", "Cliente nao encontrado");
+  }
 }

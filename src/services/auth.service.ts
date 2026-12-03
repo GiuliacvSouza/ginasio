@@ -35,7 +35,12 @@ export async function autenticar(dados: AutenticarUtilizadorRequest): Promise<Se
   const accessToken = jwt.sign(
     { sub: utilizador.id, username: utilizador.username },
     env.JWT_SECRET,
-    { expiresIn: env.JWT_EXPIRES_IN_SEGUNDOS }
+    {
+      algorithm: "HS256",
+      expiresIn: env.JWT_EXPIRES_IN_SEGUNDOS,
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE
+    }
   );
 
   return {

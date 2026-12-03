@@ -1,8 +1,10 @@
 import bcrypt from "bcrypt";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { criarApp } from "../../src/app";
 import { fecharBaseDados, pool, verificarBaseDados } from "../../src/config/database";
+import { processarLembretesLeads } from "../../src/services/lead-email.service";
+import { env } from "../../src/config/env";
 
 const executar = process.env.RUN_DB_TESTS === "1";
 const describeBd = executar ? describe : describe.skip;
@@ -24,15 +26,22 @@ describeBd("integracao com PostgreSQL", () => {
       .post("/api/v1/auth/login")
       .send({ username, password: "palavra-passe-de-teste" });
     token = resposta.body.accessToken;
+    expect(resposta.status).toBe(200);
   });
 
   afterAll(async () => {
+    await pool.query("DELETE FROM public.fatura WHERE cliente_id = $1", [clienteId]);
+    await pool.query("DELETE FROM public.lead WHERE indicado_por_id = $1", [clienteId]);
+    await pool.query("DELETE FROM public.cliente WHERE id = $1", [clienteId]);
     await pool.query("DELETE FROM public.utilizador WHERE username = $1", [username]);
     await fecharBaseDados();
   });
 
   it("consegue ligar à base de dados", async () => {
     expect((await verificarBaseDados()).disponivel).toBe(true);
+    const resposta = await request(app).get("/api/v1/health/db").set("Authorization", `Bearer ${token}`);
+    expect(resposta.status).toBe(200);
+    expect(resposta.body.database).toBe("connected");
   });
 
   it("cria e consulta cliente com DTO camelCase", async () => {
@@ -111,8 +120,80 @@ describeBd("integracao com PostgreSQL", () => {
       [clienteId, 5]
     );
     expect(fatura.rows[0].id).toBeGreaterThan(0);
-    await pool.query("DELETE FROM public.fatura WHERE cliente_id = $1", [clienteId]);
-    await pool.query("DELETE FROM public.lead WHERE indicado_por_id = $1", [clienteId]);
-    await pool.query("DELETE FROM public.cliente WHERE id = $1", [clienteId]);
+  });
+
+  it("valida pesquisa literal e listas aninhadas", async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const vazia = await request(app).get("/api/v1/clientes").set(auth).query({ q: "%_\\" });
+    expect(vazia.status).toBe(200);
+    expect(vazia.body.pagination).toMatchObject({ total: 0, totalPages: 0 });
+
+    const leads = await request(app).get(`/api/v1/clientes/${clienteId}/leads`).set(auth);
+    const faturas = await request(app).get(`/api/v1/clientes/${clienteId}/faturas`).set(auth);
+    expect(leads.status).toBe(200);
+    expect(faturas.status).toBe(200);
+    expect(leads.body.data[0].indicadoPorId).toBe(clienteId);
+    expect(faturas.body.data[0].descontoPercentagem).toBe(5);
+  });
+
+  it("impede emails de lead duplicados e consolida apenas um lembrete concorrente", async () => {
+    const email = `lead-${sufixo}@example.test`;
+    await expect(
+      pool.query("INSERT INTO public.lead (email, indicado_por_id) VALUES ($1, $2)", [email.toUpperCase(), clienteId])
+    ).rejects.toMatchObject({ code: "23505", constraint: "uq_lead_email_lower" });
+
+    const falha = vi.fn().mockRejectedValue(new Error("SMTP indisponivel"));
+    expect(await processarLembretesLeads({ enviar: falha })).toEqual({ falhados: 1, enviados: 0 });
+
+    const enviar = vi.fn().mockResolvedValue(undefined);
+    const ciclos = await Promise.all([
+      processarLembretesLeads({ enviar }),
+      processarLembretesLeads({ enviar })
+    ]);
+    expect(ciclos.reduce((soma, ciclo) => soma + ciclo.enviados, 0)).toBe(1);
+    expect(enviar).toHaveBeenCalledOnce();
+    const { rows } = await pool.query(
+      "SELECT estado, tentativas_contacto, data_ultimo_contacto FROM public.lead WHERE email = $1", [email]
+    );
+    expect(rows[0]).toMatchObject({ estado: "PENDENTE", tentativas_contacto: 1 });
+    expect(rows[0].data_ultimo_contacto).toBeInstanceOf(Date);
+    expect(await processarLembretesLeads({ enviar })).toEqual({ falhados: 0, enviados: 0 });
+
+    const auth = { Authorization: `Bearer ${token}` };
+    const duplicado = await request(app).post("/api/v1/leads").set(auth)
+      .send({ email: email.toUpperCase(), indicadoPorId: clienteId });
+    expect(duplicado.status).toBe(409);
+    expect(duplicado.body.error.code).toBe("LEAD_EMAIL_DUPLICADO");
+  });
+
+  it("persiste uma unica sincronizacao Vendus mock e bloqueia a emissao", async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const caminho = `/api/v1/integracoes/vendus/clientes/${clienteId}/sincronizar`;
+    const respostas = await Promise.all([
+      request(app).post(caminho).set(auth),
+      request(app).post(caminho).set(auth)
+    ]);
+    expect(respostas.map((resposta) => resposta.status)).toEqual([200, 200]);
+    expect(respostas.map((resposta) => resposta.body.criado).sort()).toEqual([false, true]);
+    expect(respostas[0].body.vendusClienteId).toBe(respostas[1].body.vendusClienteId);
+
+    const estado = await request(app).get("/api/v1/integracoes/vendus/faturas/123/estado").set(auth);
+    expect(estado.body).toMatchObject({ id: 123, status: "N" });
+    const emissao = await request(app).post("/api/v1/integracoes/vendus/faturas").set(auth);
+    expect(emissao.status).toBe(501);
+    expect(emissao.body.error.code).toBe("EMISSAO_FISCAL_DESATIVADA");
+  });
+
+  it("aplica o limite de login a pedidos concorrentes", async () => {
+    const respostas = await Promise.all(
+      Array.from({ length: env.LOGIN_MAX_ATTEMPTS + 2 }, () =>
+        request(app).post("/api/v1/auth/login")
+          .send({ username: `ausente_${sufixo}`, password: "palavra-passe-de-teste" })
+      )
+    );
+    expect(respostas.filter(({ status }) => status === 401)).toHaveLength(env.LOGIN_MAX_ATTEMPTS);
+    const bloqueadas = respostas.filter(({ status }) => status === 429);
+    expect(bloqueadas).toHaveLength(2);
+    expect(Number(bloqueadas[0].headers["retry-after"])).toBeGreaterThan(0);
   });
 });

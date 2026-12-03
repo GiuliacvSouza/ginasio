@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS public.lead (
     indicado_em timestamptz NOT NULL DEFAULT now(),
     estado varchar(20) NOT NULL DEFAULT 'NOVO',
     tentativas_contacto smallint NOT NULL DEFAULT 0,
+    data_ultimo_contacto timestamptz,
     CONSTRAINT uq_lead_email UNIQUE (email),
     CONSTRAINT fk_lead_cliente FOREIGN KEY (indicado_por_id)
         REFERENCES public.cliente (id) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS public.fatura (
 
 CREATE INDEX IF NOT EXISTS idx_lead_indicado_por_id ON public.lead (indicado_por_id);
 CREATE INDEX IF NOT EXISTS idx_lead_estado ON public.lead (estado);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_email_lower ON public.lead (lower(email));
 CREATE INDEX IF NOT EXISTS idx_fatura_cliente_id ON public.fatura (cliente_id);
 CREATE INDEX IF NOT EXISTS idx_fatura_emitida_em ON public.fatura (emitida_em);
 CREATE INDEX IF NOT EXISTS idx_cliente_estado ON public.cliente (estado);

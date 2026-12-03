@@ -25,4 +25,13 @@ export const idLeadSchema = z.object({
   id: z.coerce.number().int().positive()
 });
 
+export const listarLeadsQuerySchema = z
+  .object({
+    page: z.coerce.number().int().positive().max(1_000_000).default(1),
+    pageSize: z.coerce.number().int().positive().max(100).default(20),
+    estado: estadoLeadSchema.optional(),
+    indicadoPorId: z.coerce.number().int().positive().optional()
+  })
+  .strict();
+
 export const registarTentativaSchema = z.object({}).strict();

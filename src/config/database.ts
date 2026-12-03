@@ -6,11 +6,12 @@ export const pool = new Pool({
   ssl: env.DB_SSL ? { rejectUnauthorized: true } : undefined,
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000
+  connectionTimeoutMillis: 5000,
+  query_timeout: 20000
 });
 
 pool.on("error", (erro) => {
-  console.error(`[database] Ligacao descartada: ${erro.message}`);
+  console.error(JSON.stringify({ tipo: "database", evento: "ligacao_descartada", categoria: erro.constructor.name }));
 });
 
 export async function query<T>(

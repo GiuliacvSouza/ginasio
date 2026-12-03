@@ -21,6 +21,14 @@ export const atualizarFaturaSchema = z
   })
   .strict();
 
+export const listarFaturasQuerySchema = z
+  .object({
+    page: z.coerce.number().int().positive().max(1_000_000).default(1),
+    pageSize: z.coerce.number().int().positive().max(100).default(20),
+    clienteId: z.coerce.number().int().positive().optional()
+  })
+  .strict();
+
 export const idFaturaSchema = z.object({
   id: z.coerce.number().int().positive()
 });

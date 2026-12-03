@@ -19,7 +19,7 @@ export interface ErroDetalhe {
 export interface ErroApi {
   code: string;
   message: string;
-  details?: ErroDetalhe[];
+  details?: ErroDetalhe[] | { faturas: number; leads: number };
   requestId?: string;
 }
 

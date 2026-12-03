@@ -22,13 +22,14 @@ Versões instaladas nesta entrega:
 | Express | 4.22.3 | Camada HTTP |
 | TypeScript | 5.9.3 | Tipagem estática, `strict: true` |
 | PostgreSQL + `pg` | 8.23.1 | Persistência com SQL parametrizado |
-| Zod | 3.25.76 | Validação de entrada |
-| bcrypt | 5.1.1 | Hash de palavras-passe |
+| Zod | 4.6.7 | Validação de entrada |
+| bcrypt | 6.0.0 | Hash de palavras-passe |
 | jsonwebtoken | 9.0.3 | Sessões Bearer JWT HS256 |
 | helmet | 7.2.0 | Cabeçalhos de segurança |
 | cors | 2.8.6 | Origens permitidas |
 | dotenv | 16.6.1 | Variáveis de ambiente |
-| Vitest | 3.2.7 | Testes unitários e HTTP |
+| nodemailer | 10.6.3 | Envio de emails e MailHog |
+| Vitest | 5.1.2 | Testes unitários e HTTP |
 | Supertest | 7.3.2 | Testes de rotas Express |
 | tsx | 4.23.15 | Execução TypeScript em desenvolvimento |
 
@@ -40,7 +41,8 @@ A API usa `fetch` nativo e `AbortSignal.timeout` no cliente Vendus. Não foi int
 api-clientes/
 ├── database/
 │   ├── migrations/
-│   │   └── 001_initial_schema.sql
+│   │   ├── 001_initial_schema.sql
+│   │   └── 002_lead_data_ultimo_contacto.sql
 │   └── schema.sql
 ├── docs/
 │   ├── API_ENDPOINTS.md
@@ -60,12 +62,17 @@ api-clientes/
 │   ├── controllers/
 │   │   ├── auth.controller.ts
 │   │   ├── cliente.controller.ts
+│   │   ├── fatura.controller.ts
 │   │   ├── health.controller.ts
+│   │   ├── lead.controller.ts
 │   │   └── vendus.controller.ts
-│   ├── integrations/vendus/
-│   │   ├── vendus.client.ts
-│   │   ├── vendus.service.ts
-│   │   └── vendus.types.ts
+│   ├── integrations/
+│   │   ├── email/
+│   │   │   └── email.service.ts
+│   │   └── vendus/
+│   │       ├── vendus.client.ts
+│   │       ├── vendus.service.ts
+│   │       └── vendus.types.ts
 │   ├── middleware/
 │   │   ├── auth.middleware.ts
 │   │   ├── error.middleware.ts
@@ -75,17 +82,26 @@ api-clientes/
 │   │   └── validate.middleware.ts
 │   ├── repositories/
 │   │   ├── cliente.repository.ts
+│   │   ├── fatura.repository.ts
+│   │   ├── lead.repository.ts
 │   │   └── utilizador.repository.ts
 │   ├── routes/
 │   │   ├── auth.routes.ts
 │   │   ├── cliente.routes.ts
+│   │   ├── fatura.routes.ts
 │   │   ├── health.routes.ts
 │   │   ├── index.ts
+│   │   ├── lead.routes.ts
 │   │   └── vendus.routes.ts
 │   ├── services/
 │   │   ├── auth.service.ts
 │   │   ├── cliente.mapper.ts
-│   │   └── cliente.service.ts
+│   │   ├── cliente.service.ts
+│   │   ├── fatura.mapper.ts
+│   │   ├── fatura.service.ts
+│   │   ├── lead-email.service.ts
+│   │   ├── lead.mapper.ts
+│   │   └── lead.service.ts
 │   ├── types/
 │   │   ├── api.types.ts
 │   │   ├── cliente.types.ts
@@ -94,6 +110,7 @@ api-clientes/
 │   │   └── utilizador.types.ts
 │   ├── utils/
 │   │   ├── async-handler.ts
+│   │   ├── audit.ts
 │   │   └── http-error.ts
 │   └── validators/
 │       ├── auth.validators.ts
@@ -106,11 +123,17 @@ api-clientes/
 │   ├── unit/
 │   │   ├── app.routes.test.ts
 │   │   ├── auth.service.test.ts
+│   │   ├── auth.validators.test.ts
 │   │   ├── cliente.validators.test.ts
+│   │   ├── fatura.service.test.ts
 │   │   ├── fatura.validators.test.ts
+│   │   ├── lead-email.service.test.ts
+│   │   ├── lead.service.test.ts
 │   │   ├── lead.validators.test.ts
 │   │   └── vendus.client.test.ts
 │   └── setup.ts
+├── PLANO_CORRECOES_API.md
+├── RELATORIO_CORRECOES_API.md
 ├── .env.example
 ├── .gitignore
 ├── package.json
@@ -124,10 +147,9 @@ api-clientes/
 
 Requisitos: Node.js 20–24 e PostgreSQL acessível por `DATABASE_URL`.
 
-```bash
-cd C:/Users/giuli/Desktop/API_ginasio/api-clientes
-npm install
-copy .env.example .env
+```powershell
+npm ci
+Copy-Item .env.example .env
 npm run migrate
 npm run dev
 ```
@@ -148,11 +170,13 @@ npm start
 | `NODE_ENV` | `development` | não | `development`, `test` ou `production` |
 | `PORT` | `3000` | não | Porta HTTP |
 | `DATABASE_URL` | `postgresql://app_user:change-me@localhost:5432/api_clientes` | sim | Ligação PostgreSQL |
+| `MIGRATION_DATABASE_URL` | URL PostgreSQL direta | com URL pooled | Ligação usada pelo runner de migrações |
 | `DB_SSL` | `false` | não | Ativa SSL com verificação de certificado |
-| `DB_SCHEMA` | `public` | não | Esquema usado pela API |
 | `CORS_ORIGINS` | `http://localhost:8080` | não | Lista separada por vírgulas; vazia desativa CORS |
 | `JWT_SECRET` | texto aleatório com 32+ caracteres | sim | Assinatura HS256 |
 | `JWT_EXPIRES_IN_SEGUNDOS` | `3600` | não | Duração do token |
+| `JWT_ISSUER` | `api-clientes` | não | Emissor esperado no token |
+| `JWT_AUDIENCE` | `mendix` | não | Audiência esperada no token |
 | `LOGIN_MAX_ATTEMPTS` | `5` | não | Tentativas de login por janela |
 | `LOGIN_WINDOW_MS` | `900000` | não | Janela em milissegundos |
 | `VENDUS_MODE` | `mock` | não | `mock` ou `live` |
@@ -160,13 +184,22 @@ npm start
 | `VENDUS_API_KEY` | vazia | só em `live` | Chave privada da API externa |
 | `VENDUS_TIMEOUT_MS` | `5000` | não | Timeout HTTP |
 | `VENDUS_DOCUMENT_MODE` | `tests` | não | `tests` ou `normal` |
+| `EMAIL_ENABLED` | `false` | não | Ativa o agendador de lembretes por email |
+| `SMTP_HOST` | `localhost` | não | Servidor SMTP (MailHog em desenvolvimento) |
+| `SMTP_PORT` | `1025` | não | Porta SMTP |
+| `SMTP_SECURE` | `false` | não | Liga TLS imediato |
+| `SMTP_USER` | vazio | não | Utilizador SMTP, se aplicável |
+| `SMTP_PASS` | vazio | com `SMTP_USER` | Palavra-passe SMTP |
+| `EMAIL_FROM` | `Ginasio <no-reply@ginasio.local>` | não | Remetente dos emails |
+| `EMAIL_AUTOMATION_INTERVAL_MS` | `3600000` | não | Intervalo mínimo entre ciclos |
 | `RUN_DB_TESTS` | `0` | não | `1` ativa testes de integração real |
+| `TEST_DATABASE_URL` | `postgresql://test@127.0.0.1:5432/ginasio_test` | nos testes de integração | Base local descartável com nome terminado em `_test` |
 
-A configuração é validada com Zod ao arrancar. Em `VENDUS_MODE=live`, a aplicação recusa iniciar sem `VENDUS_API_KEY`.
+A configuração é validada com Zod ao arrancar. Em `VENDUS_MODE=live`, a aplicação recusa iniciar sem `VENDUS_API_KEY`. Os lembretes por email só são enviados com `EMAIL_ENABLED=true`; em desenvolvimento deve ser usado MailHog em `localhost:1025`.
 
 ## Base de dados
 
-O esquema físico está em `database/schema.sql`. A migração idempotente `database/migrations/001_initial_schema.sql` cria as quatro tabelas, constraints, índices e é controlada por `public.schema_migrations`.
+O esquema físico está em `database/schema.sql`. As migrações idempotentes em `database/migrations/` criam as quatro tabelas, constraints, índices e a coluna opcional `lead.data_ultimo_contacto`, sendo controladas por `public.schema_migrations` e protegidas por advisory lock para evitar execução concorrente.
 
 Regras aplicadas:
 
@@ -179,16 +212,18 @@ Regras aplicadas:
 - `fatura.vendus_documento_id` único quando preenchido.
 - Datas em `timestamptz`.
 
-### Estado da ligação PostgreSQL nesta entrega
+### Migrações e deployment
 
-Não foi possível validar uma ligação real neste ambiente: `pg_isready` não está disponível e o daemon do Docker não está em execução. Consequentemente, `npm run migrate`, `RUN_DB_TESTS=1 npm test` e os testes de integração não foram executados. Os testes unitários e HTTP com mocks foram executados com sucesso.
+As migrações são a fonte de evolução do esquema. O ficheiro `database/schema.sql` fornece o snapshot de referência. A migração `003` garante a unicidade de `lower(lead.email)`. Se houver duplicados históricos, a migração falha e reverte a alteração. A consulta abaixo identifica quantos grupos exigem decisão sobre os dados.
 
-Para validar assim que existir PostgreSQL:
-
-```bash
-npm run migrate
-RUN_DB_TESTS=1 npm test
+```sql
+SELECT count(*) AS grupos_duplicados
+FROM (SELECT lower(email) FROM public.lead GROUP BY lower(email) HAVING count(*) > 1) AS grupos;
 ```
+
+- **Neon.** Configure `DATABASE_URL` com TLS e use a ligação direta em `MIGRATION_DATABASE_URL` para o advisory lock de sessão. A API pode usar a ligação pooled. Antes de migrar, valide numa branch de teste e confirme o ponto de restauro. [Ligações diretas e pooled no Neon](https://neon.com/docs/connect/connection-pooling)
+- **Render.** Use `npm ci && npm run build` para build, `npm run migrate` como pre-deploy onde suportado e `npm start` para arranque. Nos serviços sem pre-deploy execute as migrações separadamente antes de publicar a nova versão. Configure `/health` como sonda, use o `PORT` do Render e guarde as credenciais nas variáveis do serviço. O Render termina HTTPS para tráfego público. [Serviços web](https://render.com/docs/web-services) · [Etapas de deploy](https://render.com/docs/deploys)
+- **MailHog local.** Use SMTP em `localhost:1025` e abra a caixa de entrada em `http://localhost:8025`. Ative `EMAIL_ENABLED=true` depois de configurar o SMTP e use endereços de teste. O ciclo inicial arranca após cinco segundos e os lembretes seguintes respeitam pelo menos 72 horas quando a data do último contacto é conhecida. São admitidas até três tentativas. A confirmação SMTP pode anteceder uma falha no commit, o que permite um reenvio no ciclo seguinte.
 
 ### Criar utilizador inicial
 
@@ -210,7 +245,7 @@ VALUES ('mendix.user', '<hash-gerado>');
 - Datas ISO 8601 com fuso horário.
 - Listas: `{ "data": [...], "pagination": { "page", "pageSize", "total", "totalPages" } }`.
 - Erros: `{ "error": { "code", "message", "details?", "requestId?" } }`.
-- Todas as respostas incluem `X-Request-Id`.
+- Todas as respostas incluem `X-Request-Id`. A resposta simulada do Vendus usa os nomes de campos externos.
 - Autenticação: `Authorization: Bearer <jwt>`.
 - Corpos com `application/json`; JSON limitado a 100 kb.
 - Zod `.strict()` rejeita campos não previstos.
@@ -237,20 +272,29 @@ VALUES ('mendix.user', '<hash-gerado>');
 | POST | `/api/v1/clientes` | IMPLEMENTADO |
 | PATCH | `/api/v1/clientes/:id` | IMPLEMENTADO |
 | DELETE | `/api/v1/clientes/:id` | IMPLEMENTADO |
+| GET | `/api/v1/clientes/:id/leads` | IMPLEMENTADO |
+| GET | `/api/v1/clientes/:id/faturas` | IMPLEMENTADO |
+| GET/POST | `/api/v1/leads` | IMPLEMENTADO |
+| GET/PATCH/DELETE | `/api/v1/leads/:id` | IMPLEMENTADO |
+| PATCH | `/api/v1/leads/:id/estado` | IMPLEMENTADO |
+| POST | `/api/v1/leads/:id/tentativas-contacto` | IMPLEMENTADO |
+| GET/POST | `/api/v1/faturas` | IMPLEMENTADO |
+| GET/PATCH | `/api/v1/faturas/:id` | IMPLEMENTADO |
+| POST | `/api/v1/integracoes/vendus/clientes/:id/sincronizar` | IMPLEMENTADO |
 | GET | `/api/v1/integracoes/vendus/estado` | IMPLEMENTADO |
-| GET | `/api/v1/health/db` | IMPLEMENTADO |
+| GET | `/api/v1/health/db` e `/health/db` | IMPLEMENTADO · JWT |
+| GET | `/api/v1/integracoes/vendus/faturas/:id/estado` | MOCK · ID de documento externo |
+| POST | `/api/v1/integracoes/vendus/faturas` | BLOQUEADO · 501 |
 
-`DELETE /api/v1/clientes/:id` devolve `409 CLIENTE_COM_DEPENDENCIAS` se o cliente tiver leads ou faturas, conforme decisão confirmada.
+`DELETE /api/v1/clientes/:id` devolve `409 CLIENTE_COM_DEPENDENCIAS` se o cliente tiver leads ou faturas, conforme decisão confirmada. Os lembretes a leads são processados por um agendador in-process quando `EMAIL_ENABLED=true`; a emissão fiscal Vendus continua bloqueada com `501`.
 
 ### Planeados
 
-- Utilizadores: `POST`, `GET`, `GET /:id`, `PATCH /:id`, `DELETE /:id`.
-- Cliente: `GET /:id/leads`, `GET /:id/faturas`.
-- Leads: listar, obter, criar, editar, eliminar, registar tentativa de contacto e alterar estado.
-- Faturas: listar, obter, criar referência local e atualizar desconto local.
-- Vendus: sincronizar cliente, emitir documento e consultar estado do documento.
+- Utilizadores: `POST`, `GET`, `GET /:id`, `PATCH /:id`, `DELETE /:id`, dependentes da matriz de perfis.
+- Descontos automáticos por indicações, dependentes de decisão de negócio.
+- Emissão fiscal real no ERP, dependente de decisão e validação externa.
 
-Validadores Zod e tipos TypeScript de leads e faturas já existem, mas nenhuma rota desses módulos foi registada. O contrato completo está em `docs/openapi.yaml` e `docs/API_ENDPOINTS.md`.
+O contrato completo está em `docs/openapi.yaml` e `docs/API_ENDPOINTS.md`.
 
 ## Exemplos rápidos
 
@@ -272,14 +316,19 @@ npm run typecheck
 npm run build
 ```
 
-Resultado local sem PostgreSQL:
+Para executar a suíte completa num PostgreSQL local descartável, crie primeiro a base `ginasio_test` e use o mesmo endereço para migrar e testar.
 
-```text
-Test Files  6 passed | 1 skipped (7)
-Tests       31 passed | 4 skipped (35)
+```powershell
+$env:TEST_DATABASE_URL = "postgresql://test@127.0.0.1:5432/ginasio_test"
+$env:MIGRATION_DATABASE_URL = $env:TEST_DATABASE_URL
+$env:DB_SSL = "false"
+npm run migrate
+$env:RUN_DB_TESTS = "1"
+npm test
+npm audit --audit-level=high
 ```
 
-Os testes cobrem validação de cliente/lead/fatura, regras de autenticação sem expor hash, transições de lead, limites de desconto e tentativas, rotas HTTP, 404, 401, health e integração Vendus em mock. Os quatro testes saltados pertencem a `tests/integration/cliente.integration.test.ts`.
+A validação desta entrega correu em PostgreSQL 18 local. Consulte [os resultados e o âmbito dos testes](RELATORIO_CORRECOES_API.md).
 
 ## Mendix
 
@@ -289,7 +338,7 @@ Os testes cobrem validação de cliente/lead/fatura, regras de autenticação se
 4. Guardar o token apenas no servidor Mendix; nunca em páginas, URLs ou logs.
 5. Usar Export/Import Mappings com DTOs camelCase.
 6. Verificar o código HTTP antes de aplicar Import Mappings; `204` não tem corpo.
-7. Apresentar `requestId` em erros e remover a sessão em `401` após uma tentativa de renovação.
+7. Apresentar `requestId` em erros e remover a sessão em `401` e pedir novo login.
 8. Detalhes em `docs/INTEGRACAO_MENDIX.md`.
 
 ## Vendus
@@ -308,7 +357,8 @@ Factos confirmados na documentação oficial v1.1:
 Estado atual:
 
 - Modo predefinido: `VENDUS_MODE=mock`.
-- Rotas de sincronização/emissão/consulta ainda não registadas.
+- A sincronização mock atribui um identificador por cliente, persiste-o e reutiliza vínculos existentes. A consulta mock devolve um documento sintético pelo ID externo.
+- A criação de vínculos e a consulta de documentos em `live` devolvem 501.
 - `VendusService.emitirDocumento()` lança `501` deliberadamente.
 - Nenhuma chamada fiscal real, cancelamento ou emissão em `normal` foi executada.
 - Em `live`, a chave fica apenas no backend e nunca aparece em logs, DTOs ou respostas.
@@ -318,9 +368,10 @@ Detalhes em `docs/INTEGRACAO_VENDUS.md`.
 ## Segurança e dados pessoais
 
 - Helmet, CORS restritivo, JSON limitado, SQL parametrizado e Zod strict.
-- bcrypt com 12 saltos para palavras-passe; JWT HS256 com segredo de 32+ caracteres.
-- Limitação de login por IP e utilizador em memória; substituir por Redis em produção.
+- bcrypt com fator de custo 12 para palavras-passe; JWT HS256 com segredo de 32+ caracteres.
+- Limitação de login por IP e utilizador em memória por instância. A coordenação entre instâncias permanece pendente.
 - Middleware de erro não devolve mensagens internas do PostgreSQL.
+- Operações sensíveis (autenticação, CRUD de clientes/leads/faturas, sincronização Vendus) geram auditoria JSON com IDs e campos alterados, sem valores de PII.
 - Nome, email, morada, NIF e IBAN são dados sensíveis: não logar, não expor publicamente e não partilhar sem base legal.
 - Exigir HTTPS no ambiente publicado.
 - Não expor `password_hash`, `JWT_SECRET`, `DATABASE_URL` nem `VENDUS_API_KEY`.
@@ -341,5 +392,6 @@ Detalhes em `docs/INTEGRACAO_VENDUS.md`.
 12. Substituir o limitador de login em memória por Redis em produção.
 13. Confirmação final das transições de estado do lead.
 14. Operações fiscais no Vendus: credenciais, mapeamento e aprovação de `mode: tests`.
+15. Cadência e texto dos lembretes automáticos a leads; implementado intervalo mínimo de 72h entre envios.
 
 Lista completa em `docs/DECISOES_PENDENTES.md`.

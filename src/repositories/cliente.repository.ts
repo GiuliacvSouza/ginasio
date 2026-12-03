@@ -22,8 +22,10 @@ export async function listar(
     condicoes.push(`estado = $${parametros.length}`);
   }
   if (opcoes.q !== undefined) {
-    parametros.push(`%${opcoes.q}%`);
-    condicoes.push(`(nome ILIKE $${parametros.length} OR email ILIKE $${parametros.length})`);
+    parametros.push(opcoes.q);
+    condicoes.push(
+      `(POSITION(LOWER($${parametros.length}) IN LOWER(nome)) > 0 OR POSITION(LOWER($${parametros.length}) IN LOWER(COALESCE(email, ''))) > 0)`
+    );
   }
 
   const where = condicoes.length > 0 ? `WHERE ${condicoes.join(" AND ")}` : "";
@@ -48,6 +50,18 @@ export async function encontrarPorId(id: number): Promise<Cliente | null> {
   const linhas = await query<Cliente>(
     `SELECT ${COLUNAS} FROM public.cliente WHERE id = $1 LIMIT 1`,
     [id]
+  );
+  return linhas[0] ?? null;
+}
+
+export async function atualizarVendusClienteId(
+  id: number,
+  vendusClienteId: string
+): Promise<Cliente | null> {
+  const linhas = await query<Cliente>(
+    `UPDATE public.cliente SET vendus_cliente_id = $2 WHERE id = $1 AND vendus_cliente_id IS NULL
+     RETURNING ${COLUNAS}`,
+    [id, vendusClienteId]
   );
   return linhas[0] ?? null;
 }
@@ -89,7 +103,7 @@ const MAPA_COLUNAS: Record<keyof AtualizarClienteRequest, string> = {
   estado: "estado"
 };
 
-export async function atualizar(id: number, dados: AtualizarClienteRequest): Promise<Cliente> {
+export async function atualizar(id: number, dados: AtualizarClienteRequest): Promise<Cliente | null> {
   const entradas = Object.entries(dados).filter(([, valor]) => valor !== undefined);
   const atribuicoes = entradas.map(
     ([chave], indice) => `${MAPA_COLUNAS[chave as keyof AtualizarClienteRequest]} = $${indice + 1}`
@@ -102,7 +116,7 @@ export async function atualizar(id: number, dados: AtualizarClienteRequest): Pro
      RETURNING ${COLUNAS}`,
     valores
   );
-  return linhas[0];
+  return linhas[0] ?? null;
 }
 
 export async function contarDependencias(
@@ -120,6 +134,7 @@ export async function contarDependencias(
   };
 }
 
-export async function eliminar(id: number): Promise<void> {
-  await query("DELETE FROM public.cliente WHERE id = $1", [id]);
+export async function eliminar(id: number): Promise<boolean> {
+  const linhas = await query("DELETE FROM public.cliente WHERE id = $1 RETURNING id", [id]);
+  return linhas.length > 0;
 }

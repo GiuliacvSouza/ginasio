@@ -8,11 +8,23 @@ interface Registo {
 }
 
 const tentativas = new Map<string, Registo>();
+const INTERVALO_LIMPEZA_MS = Math.max(60_000, env.LOGIN_WINDOW_MS);
 
 function chave(req: Request): string {
-  const utilizador = typeof req.body?.username === "string" ? req.body.username : "";
+  const utilizador = typeof req.body?.username === "string" ? req.body.username.trim() : "";
   return `${req.ip ?? "desconhecido"}:${utilizador.toLowerCase()}`;
 }
+
+function limparExpirados(agora: number): void {
+  for (const [chaveActual, registo] of tentativas) {
+    if (registo.expiraEm <= agora) {
+      tentativas.delete(chaveActual);
+    }
+  }
+}
+
+const temporizadorLimpeza = setInterval(() => limparExpirados(Date.now()), INTERVALO_LIMPEZA_MS);
+temporizadorLimpeza.unref();
 
 export function limiteTentativasLogin(req: Request, res: Response, next: NextFunction): void {
   const agora = Date.now();
@@ -27,22 +39,12 @@ export function limiteTentativasLogin(req: Request, res: Response, next: NextFun
       next(erro);
       return;
     }
+    registo.tentativas += 1;
   } else {
-    tentativas.set(chaveActual, { tentativas: 0, expiraEm: agora + env.LOGIN_WINDOW_MS });
+    tentativas.set(chaveActual, { tentativas: 1, expiraEm: agora + env.LOGIN_WINDOW_MS });
   }
 
   next();
-}
-
-export function registarTentativaFalhada(req: Request): void {
-  const chaveActual = chave(req);
-  const agora = Date.now();
-  const registo = tentativas.get(chaveActual);
-  if (!registo || registo.expiraEm <= agora) {
-    tentativas.set(chaveActual, { tentativas: 1, expiraEm: agora + env.LOGIN_WINDOW_MS });
-    return;
-  }
-  registo.tentativas += 1;
 }
 
 export function limparTentativas(req: Request): void {

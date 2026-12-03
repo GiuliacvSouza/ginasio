@@ -25,6 +25,7 @@ export interface Lead {
   indicado_em: string;
   estado: EstadoLead;
   tentativas_contacto: number;
+  data_ultimo_contacto: string | null;
 }
 
 export interface LeadResponse {

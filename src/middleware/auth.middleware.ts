@@ -23,13 +23,23 @@ function extrairToken(req: Request): string {
 export function autenticar(req: Request, _res: Response, next: NextFunction): void {
   try {
     const token = extrairToken(req);
-    const verificado: unknown = jwt.verify(token, env.JWT_SECRET);
+    const verificado: unknown = jwt.verify(token, env.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE
+    });
     if (
       typeof verificado !== "object" ||
       verificado === null ||
       !("sub" in verificado) ||
       !("username" in verificado) ||
+      !("exp" in verificado) ||
+      typeof verificado.exp !== "number" ||
+      !Number.isSafeInteger(verificado.exp) ||
       typeof verificado.sub !== "number" ||
+      !Number.isSafeInteger(verificado.sub) ||
+      verificado.sub < 1 ||
+      verificado.sub > 2_147_483_647 ||
       typeof verificado.username !== "string"
     ) {
       throw new Error("Payload invalido");

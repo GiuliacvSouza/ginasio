@@ -1,5 +1,7 @@
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "../../src/config/env";
 
 vi.mock("../../src/repositories/utilizador.repository", () => ({
   encontrarPorUsername: vi.fn(),
@@ -44,6 +46,14 @@ describe("servico de autenticacao", () => {
     expect(sessao.tokenType).toBe("Bearer");
     expect(sessao.accessToken.split(".")).toHaveLength(3);
     expect(sessao.utilizador).not.toHaveProperty("password_hash");
+
+    const payload = jwt.verify(sessao.accessToken, env.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE
+    }) as { sub: number; username: string };
+    expect(payload.sub).toBe(7);
+    expect(payload.username).toBe("mendix.user");
   });
 
   it("rejeita palavra-passe errada com 401", async () => {

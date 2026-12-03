@@ -26,7 +26,7 @@ describe("integracao Vendus em modo mock", () => {
       morada: null,
       vendusClienteId: null
     });
-    expect(resultado).toEqual({ vendusClienteId: "900001", criado: true });
+    expect(resultado).toEqual({ vendusClienteId: "3000000042", criado: true });
   });
 
   it("mantem identificador existente e nao cria duplicado", async () => {
@@ -78,5 +78,15 @@ describe("integracao Vendus em modo mock", () => {
     expect(url).toBe("https://www.vendus.pt/ws/v1.1/documents/123/");
     expect(opcoes.headers.Authorization).toBe("Bearer chave-de-teste");
     expect(opcoes.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("bloqueia a consulta real no servico antes de aceder a rede", async () => {
+    const cliente = new VendusClient({ mode: "live" });
+    const obter = vi.spyOn(cliente, "obterDocumento");
+    await expect(new VendusService(cliente).estadoDocumento("123")).rejects.toMatchObject({
+      status: 501,
+      code: "INTEGRACAO_PENDENTE"
+    });
+    expect(obter).not.toHaveBeenCalled();
   });
 });

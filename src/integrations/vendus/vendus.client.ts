@@ -26,10 +26,11 @@ export class VendusClient {
   }
 
   get estado(): VendusEstado {
+    const url = new URL(this.baseUrl);
     return {
       mode: this.mode,
       configured: this.apiKey.length > 0 || this.mode === "mock",
-      baseUrl: this.baseUrl,
+      baseUrl: `${url.origin}${url.pathname}`,
       documentMode: env.VENDUS_DOCUMENT_MODE,
       fiscalOperationsEnabled: false
     };
@@ -44,10 +45,10 @@ export class VendusClient {
     );
   }
 
-  async criarCliente(payload: VendusCriarClientePayload): Promise<VendusCliente> {
+  async criarCliente(payload: VendusCriarClientePayload, clienteLocalId: number): Promise<VendusCliente> {
     if (this.mode === "mock") {
       return {
-        id: 900001,
+        id: 3_000_000_000 + clienteLocalId,
         fiscal_id: payload.fiscal_id ?? null,
         name: payload.name,
         email: payload.email ?? null,
@@ -65,7 +66,7 @@ export class VendusClient {
   async obterDocumento(id: string): Promise<VendusDocumento> {
     if (this.mode === "mock") {
       return {
-        id: Number(id) || 900101,
+        id: Number(id),
         number: `FT MOCK/${id}`,
         type: "FT",
         status: "N",
@@ -104,6 +105,10 @@ export class VendusClient {
       throw new HttpError(502, "VENDUS_ERRO", `Vendus respondeu com estado ${resposta.status}`);
     }
 
-    return (await resposta.json()) as T;
+    try {
+      return (await resposta.json()) as T;
+    } catch {
+      throw new HttpError(502, "VENDUS_RESPOSTA_INVALIDA", "Resposta JSON invalida do Vendus");
+    }
   }
 }

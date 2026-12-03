@@ -1,6 +1,19 @@
 process.env.NODE_ENV ??= "test";
-process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:5432/unused";
-process.env.DB_SCHEMA ??= "public";
+if (process.env.RUN_DB_TESTS === "1") {
+  const testUrl = new URL(process.env.TEST_DATABASE_URL ?? "");
+  if (
+    !["postgresql:", "postgres:"].includes(testUrl.protocol) ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(testUrl.hostname) ||
+    !/^\/[a-zA-Z0-9_]+_test$/.test(testUrl.pathname) ||
+    testUrl.search || testUrl.hash
+  ) {
+    throw new Error("TEST_DATABASE_URL deve apontar para uma base local descartavel com sufixo _test");
+  }
+  process.env.DATABASE_URL = testUrl.href;
+  process.env.DB_SSL = "false";
+} else {
+  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:5432/unused";
+}
 process.env.CORS_ORIGINS ??= "http://localhost:8080";
 process.env.JWT_SECRET ??= "test-secret-with-at-least-32-characters";
 process.env.JWT_EXPIRES_IN_SEGUNDOS ??= "3600";

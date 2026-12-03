@@ -14,17 +14,39 @@ const esquemaAmbiente = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     DATABASE_URL: z.string().min(1, "DATABASE_URL e obrigatoria"),
     DB_SSL: booleano,
-    DB_SCHEMA: z.string().min(1).default("public"),
     CORS_ORIGINS: z.string().default(""),
     JWT_SECRET: z.string().min(32, "JWT_SECRET deve ter pelo menos 32 caracteres"),
     JWT_EXPIRES_IN_SEGUNDOS: z.coerce.number().int().positive().default(3600),
+    JWT_ISSUER: z.string().min(1).default("api-clientes"),
+    JWT_AUDIENCE: z.string().min(1).default("mendix"),
     LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
     LOGIN_WINDOW_MS: z.coerce.number().int().positive().default(900000),
     VENDUS_MODE: z.enum(["mock", "live"]).default("mock"),
     VENDUS_BASE_URL: z.string().url().default("https://www.vendus.pt/ws/v1.1"),
     VENDUS_API_KEY: z.string().default(""),
     VENDUS_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
-    VENDUS_DOCUMENT_MODE: z.enum(["tests", "normal"]).default("tests")
+    VENDUS_DOCUMENT_MODE: z.enum(["tests", "normal"]).default("tests"),
+    EMAIL_ENABLED: booleano,
+    SMTP_HOST: z.string().min(1).default("localhost"),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    SMTP_SECURE: booleano,
+    SMTP_USER: z.string().default(""),
+    SMTP_PASS: z.string().default(""),
+    EMAIL_FROM: z.string().min(1).default("Ginasio <no-reply@ginasio.local>"),
+    EMAIL_AUTOMATION_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(60000)
+      .default(3600000)
+  })
+  .superRefine((dados, contexto) => {
+    if (dados.SMTP_USER.length > 0 && dados.SMTP_PASS.length === 0) {
+      contexto.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SMTP_PASS"],
+        message: "SMTP_PASS e obrigatoria quando SMTP_USER esta definido"
+      });
+    }
   })
   .superRefine((dados, contexto) => {
     if (dados.VENDUS_MODE === "live" && dados.VENDUS_API_KEY.length === 0) {
