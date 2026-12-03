@@ -1,6 +1,6 @@
 # Relatório de testes da API no Render e Neon
 
-**Resultado mais recente (22:20, hora de Lisboa)** — [49 de 55 verificações HTTP passaram](#8-auditoria-funcional-de-seguimento). O login com um utilizador fictício inexistente devolveu 500. O teste autenticado aguarda a criação do utilizador de teste no Neon. As secções anteriores preservam o histórico.
+**Resultado mais recente (22:45, hora de Lisboa)** — [o Render confirmou o deploy de d5a5c22](#evidência-após-publicação-de-d5a5c22). Passaram 40 de 41 verificações públicas. O login devolveu 503 e o bootstrap ainda está desativado na configuração publicada.
 
 - **Ambiente observado** — serviço público Render em [ginasio-udl8.onrender.com](https://ginasio-udl8.onrender.com). A API anunciou a versão `0.1.0`. O commit da instância não é exposto. A revisão local comparada foi `a728e7b`, com a documentação do diretório de trabalho.
 - **Janela** — 3 de dezembro de 2026, 21:59:11–22:01:13, hora de Lisboa (UTC+0). As duas séries de medição começaram às 22:00:22 e 22:01:11.
@@ -288,3 +288,55 @@ A revisão local regista 35 operações. Acrescenta criação, listagem, consult
 | Emissão fiscal live e envio SMTP real | Fora do âmbito |
 
 As rondas anteriores mediram a versão publicada antes desta revisão. O resultado local não é contabilizado nos pedidos remotos.
+
+### Evidência após publicação de d5a5c22
+
+A revisão `d5a5c22816257af24ad84b837c9c4c2290198690` foi publicada em `origin/main` e confirmada pelo campo `revision` em `GET /health` no Render. Às 22:45 (Lisboa) foram executados **41 pedidos públicos comparáveis**, com **40 aprovações (97,6%)**. A avaliação incide sobre as sondas, os erros e a rejeição sem sessão. Os cinco métodos de utilizadores passaram de 404 para 401 sem JWT, como esperado pela nova proteção.
+
+A rota de bootstrap devolveu `409 BOOTSTRAP_DESATIVADO` ao ser consultada sem segredo, com ID de pedido `fe763c93-45af-4921-810b-f74d73fcadfb`. A configuração remota ainda não disponibilizava o segredo temporário. Um pedido de login bem formado com um utilizador sintético inexistente devolveu **503 `DATABASE_UNAVAILABLE`** em 1000 ms, no lugar de 401. O novo código identifica indisponibilidade da ligação PostgreSQL. A causa de infraestrutura requer confirmação no painel do serviço pelo ID do Render `fb73928c-a211-4a60`. O pedido não prova que o endpoint ou a branch Neon configurada estejam corretos.
+
+| Caso | Pedido | Esperado | Recebido | ms | ID do Render | Estado |
+|---|---|---|---|---:|---|---|
+| H01 | GET `/health` | 200 | 200 | 224 | `83ac37fb-47ad-4503` | PASSOU |
+| H03 | GET `/api/v1/health` | 200 | 200 | 198 | `aa80b0bf-b498-4f68` | PASSOU |
+| H04 | GET `/api/v1/health/db` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 279 | `6e1ffcab-cd81-4112` | PASSOU |
+| H05 | GET `/health/db` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 271 | `a9c14ab8-7ef8-4bce` | PASSOU |
+| A01 | POST `/api/v1/auth/login` | 400 VALIDATION_ERROR | 400 VALIDATION_ERROR | 208 | `4cb42d43-6655-424a` | PASSOU |
+| A02 | POST `/api/v1/auth/login` | 400 INVALID_JSON | 400 INVALID_JSON | 208 | `04f3d56a-942e-4e7d` | PASSOU |
+| A03 | POST `/api/v1/auth/login` | 413 PAYLOAD_TOO_LARGE | 413 PAYLOAD_TOO_LARGE | 397 | `f39febca-b703-4d43` | PASSOU |
+| A04 | POST `/api/v1/auth/logout` | 204 | 204 | 211 | `d9b91554-c97f-482f` | PASSOU |
+| A05 | GET `/api/v1/auth/me` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 207 | `d41c867f-18a7-4463` | PASSOU |
+| A06 | GET `/api/v1/auth/me` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 212 | `685b1467-89e6-43b7` | PASSOU |
+| U01 | GET `/api/v1/utilizadores` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 514 | `653e604f-ad51-481e` | PASSOU |
+| U02 | GET `/api/v1/utilizadores/1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 215 | `83340ceb-64c3-4f43` | PASSOU |
+| C01 | GET `/api/v1/clientes?page=1&pageSize=1&estado=NAO_PAGO&q=auditoria-ficticia` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 235 | `0045bcd0-6ce0-4920` | PASSOU |
+| C02 | GET `/api/v1/clientes/1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 192 | `ae557a01-6fff-4cee` | PASSOU |
+| C03 | GET `/api/v1/clientes/1/leads?page=1&pageSize=1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 223 | `056cf0e9-6239-4d38` | PASSOU |
+| C04 | GET `/api/v1/clientes/1/faturas?page=1&pageSize=1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 220 | `6c99c6e5-7ead-4723` | PASSOU |
+| L01 | GET `/api/v1/leads?page=1&pageSize=1&estado=NOVO&indicadoPorId=1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 172 | `91defe9a-406b-4518` | PASSOU |
+| L02 | GET `/api/v1/leads/1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 175 | `e7dffd86-7f1a-4acf` | PASSOU |
+| F01 | GET `/api/v1/faturas?page=1&pageSize=1&clienteId=1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 205 | `7ccc51c7-a983-4a82` | PASSOU |
+| F02 | GET `/api/v1/faturas/1` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 181 | `13563502-2cbf-4d21` | PASSOU |
+| V01 | GET `/api/v1/integracoes/vendus/estado` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 247 | `e64bfb44-e6b5-4a60` | PASSOU |
+| V02 | GET `/api/v1/integracoes/vendus/faturas/123/estado` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 280 | `9c743123-61f8-4656` | PASSOU |
+| E01 | GET `/auditoria-rota-inexistente` | 404 ROUTE_NOT_FOUND | 404 ROUTE_NOT_FOUND | 262 | `026801c2-733f-414b` | PASSOU |
+| E02 | GET `/api/v1/health` | 200 | 200 | 188 | `322e88df-f1a2-4359` | PASSOU |
+| E03 | GET `/api/v1/health` | 200 | 200 | 182 | `35ab6999-103f-4338` | PASSOU |
+| U03 | POST `/api/v1/utilizadores` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 187 | `963c7140-5ffc-4b65` | PASSOU |
+| U04 | PATCH `/api/v1/utilizadores/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 211 | `a5f5b833-d11c-44ff` | PASSOU |
+| U05 | DELETE `/api/v1/utilizadores/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 173 | `8738d3b9-4fa7-446f` | PASSOU |
+| C05 | POST `/api/v1/clientes` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 197 | `0eac2dce-a3f0-43b9` | PASSOU |
+| C06 | PATCH `/api/v1/clientes/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 222 | `50c2cace-393a-43f3` | PASSOU |
+| C07 | DELETE `/api/v1/clientes/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 189 | `d683f444-8f99-4e15` | PASSOU |
+| L03 | POST `/api/v1/leads` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 225 | `06b4eb79-461d-4cba` | PASSOU |
+| L04 | PATCH `/api/v1/leads/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 224 | `b8285990-3dd3-419f` | PASSOU |
+| L05 | DELETE `/api/v1/leads/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 371 | `9a5e4168-1126-4169` | PASSOU |
+| L06 | PATCH `/api/v1/leads/2147483648/estado` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 211 | `42f216d0-346c-4e25` | PASSOU |
+| L07 | POST `/api/v1/leads/2147483648/tentativas-contacto` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 209 | `53f791d7-7852-48ce` | PASSOU |
+| F03 | POST `/api/v1/faturas` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 214 | `a64285bd-1246-4780` | PASSOU |
+| F04 | PATCH `/api/v1/faturas/2147483648` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 205 | `7475d46d-867b-4c0f` | PASSOU |
+| V03 | POST `/api/v1/integracoes/vendus/clientes/2147483648/sincronizar` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 209 | `8cc43e00-6415-44b3` | PASSOU |
+| V04 | POST `/api/v1/integracoes/vendus/faturas` | 401 UNAUTHENTICATED | 401 UNAUTHENTICATED | 199 | `639c974e-6f0b-483a` | PASSOU |
+| Q01 | POST `/api/v1/auth/login` | 401 CREDENCIAIS_INVALIDAS | 503 DATABASE_UNAVAILABLE | 1000 | `fb73928c-a211-4a60` | FALHOU |
+
+**BLOQUEADO.** A configuração do segredo no Render e a recuperação da ligação PostgreSQL são condições para inicializar o administrador, emitir JWT, retestar todas as operações de negócio e comprovar a persistência através da API. Nenhuma fixture remota foi criada nesta fase. Os resultados da integração local não substituem esta validação.
