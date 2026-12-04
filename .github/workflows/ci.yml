@@ -1,0 +1,58 @@
+name: API CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: ginasio_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U ci -d ginasio_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_SSL: "false"
+      EMAIL_ENABLED: "false"
+      VENDUS_MODE: mock
+      VENDUS_DOCUMENT_MODE: tests
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Testes unitários e HTTP
+        run: npm test
+      - name: Migrações e integração PostgreSQL
+        env:
+          DATABASE_URL: postgresql://ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ginasio_test
+          TEST_DATABASE_URL: postgresql://ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ginasio_test
+          RUN_DB_TESTS: "1"
+        run: |
+          npm run migrate
+          npm run test:integration
+      - name: Validar OpenAPI
+        run: npm exec --yes --package=@redocly/cli@2.87.0 -- redocly lint --extends spec docs/openapi.yaml
+      - name: Auditar dependências
+        run: npm audit --audit-level=high

@@ -1,6 +1,6 @@
 # Relatório de testes da API no Render e Neon
 
-**Resultado mais recente (22:45, hora de Lisboa)** — [o Render confirmou o deploy de d5a5c22](#evidência-após-publicação-de-d5a5c22). Passaram 40 de 41 verificações públicas. O login devolveu 503 e o bootstrap ainda está desativado na configuração publicada.
+**Resultado mais recente (23:33, hora de Lisboa)** — [35/35 operações passaram funcionalmente no Render](#12-validação-end-to-end-autenticada-no-render), com 95/95 casos aprovados. As sondas autenticadas confirmaram a ligação PostgreSQL e a amostra fictícia das quatro tabelas foi relida pela API.
 
 - **Ambiente observado** — serviço público Render em [ginasio-udl8.onrender.com](https://ginasio-udl8.onrender.com). A API anunciou a versão `0.1.0`. O commit da instância não é exposto. A revisão local comparada foi `a728e7b`, com a documentação do diretório de trabalho.
 - **Janela** — 3 de dezembro de 2026, 21:59:11–22:01:13, hora de Lisboa (UTC+0). As duas séries de medição começaram às 22:00:22 e 22:01:11.
@@ -340,3 +340,209 @@ A rota de bootstrap devolveu `409 BOOTSTRAP_DESATIVADO` ao ser consultada sem se
 | Q01 | POST `/api/v1/auth/login` | 401 CREDENCIAIS_INVALIDAS | 503 DATABASE_UNAVAILABLE | 1000 | `fb73928c-a211-4a60` | FALHOU |
 
 **BLOQUEADO.** A configuração do segredo no Render e a recuperação da ligação PostgreSQL são condições para inicializar o administrador, emitir JWT, retestar todas as operações de negócio e comprovar a persistência através da API. Nenhuma fixture remota foi criada nesta fase. Os resultados da integração local não substituem esta validação.
+
+## 10. Nova tentativa de validação end-to-end no Render
+
+Em **3 de dezembro de 2026, 23:08–23:09 (Lisboa)**, as 35 operações do OpenAPI receberam pelo menos um pedido HTTPS real. `GET /health` confirmou a revisão `ec9d72b02290ef99e2a2e50b387a5d11de5f2b43` no Render. Foram executados **47 pedidos**, dos quais **42 satisfizeram a expectativa da sonda (89,4%)**. Este indicador inclui verificações de proteção e um teste de rota desconhecida. No critério funcional, **2/35 operações foram aprovadas (5,7%), 2 falharam e 31 ficaram bloqueadas**. Um 401 anónimo só confirma a proteção do pedido.
+
+### Bloqueios observados
+
+- **Bootstrap.** `POST /api/v1/auth/bootstrap-admin` com o segredo temporário e a credencial de teste, ambos omitidos, devolveu **409 `BOOTSTRAP_DESATIVADO`** em 204 ms. O `X-Request-Id` foi `audit-eb817adb-2` e o ID do Render `5bb73997-4aba-46a4`. No código desta revisão esse resultado corresponde à ausência de um valor ativo de `ADMIN_BOOTSTRAP_SECRET`, antes de validar o segredo ou aceder à base.
+- **Ligação PostgreSQL.** O login de diagnóstico com JSON válido e as duas tentativas com as credenciais de teste devolveram **503 `DATABASE_UNAVAILABLE`**. O caso de diagnóstico tem ID Render `4f02c3c6-ec34-4ecf`; as tentativas das contas de teste têm IDs `e9f5d51c-dfc4-4238` e `598c0d40-8376-467c`. O middleware classificou a falha como indisponibilidade da base. A causa concreta depende do código técnico nos logs do Render. A ligação à branch Neon esperada continua por confirmar.
+- **Persistência e integrações.** Não foi emitido JWT e nenhuma operação de negócio foi executada com autenticação. Não foram criadas fixtures nas quatro tabelas nem enviados emails ou documentos fiscais. Não se executaram testes locais ou SQL direto para compor estes resultados.
+
+### Matriz desta ronda
+
+A coluna de percentagem usa apenas os pedidos realizados por operação. As sondas anónimas em rotas protegidas podem ter 100% enquanto a operação continua **BLOQUEADA**. Os tempos estão em ms. Os pedidos de escrita sem JWT usaram `{}` e um identificador fora do intervalo de `integer` quando aplicável. O login foi testado com `{}`, JSON incompleto, corpo sintético superior a 100 KiB e dados de teste corretamente formatados. As palavras-passe e o segredo foram omitidos. A sonda pública sem medição de latência e a tentativa de bootstrap anónimo usam «—» na coluna de latência; ambas foram pedidos reais.
+
+| Método | Endpoint | HTTP observado | ms | Sondas corretas | Estado funcional | IDs do Render |
+|---|---|---|---|---|---|---|
+| GET | `/health` | 200 | 217, 171, — | 3/3 (100%) | PASSOU · Sonda pública e SHA da revisão confirmados | `a17fe863-ead5-44ba`, `040471fa-56fb-4bba` |
+| GET | `/api/v1/health` | 200 | 183, 191, 187 | 3/3 (100%) | PASSOU · Sonda pública e regeneração de um ID inválido | `930c6cb5-9411-4eff`, `5416279a-59fa-4042`, `848e860e-1b98-4efc` |
+| GET | `/api/v1/health/db` | 401 `UNAUTHENTICATED` | 181 | 1/1 (100%) | BLOQUEADO · A consulta ao PostgreSQL exige JWT | `1917e986-f067-4fcc` |
+| GET | `/health/db` | 401 `UNAUTHENTICATED` | 265 | 1/1 (100%) | BLOQUEADO · A consulta ao PostgreSQL exige JWT | `13103cc8-ce57-4502` |
+| POST | `/api/v1/auth/login` | 400 `VALIDATION_ERROR` / 400 `INVALID_JSON` / 413 `PAYLOAD_TOO_LARGE` / 503 `DATABASE_UNAVAILABLE` | 184, 194, 429, 437, 413, 297 | 3/6 (50%) | FALHOU · Os corpos inválidos passaram. As três tentativas que chegaram à autenticação falharam | `c6fe7d62-e43b-45bd`, `a160773d-99c9-40a4`, `da944545-466f-4090`, `4f02c3c6-ec34-4ecf`, `e9f5d51c-dfc4-4238`, `598c0d40-8376-467c` |
+| POST | `/api/v1/auth/logout` | 204 | 220 | 1/1 (100%) | BLOQUEADO · O 204 anónimo passou. Revogação com sessão por verificar | `15581e1b-d958-460d` |
+| GET | `/api/v1/auth/me` | 401 `UNAUTHENTICATED` | 298, 209 | 2/2 (100%) | BLOQUEADO · Ausência e token inválido rejeitados. Sessão válida por verificar | `e290fb71-d543-4db3`, `21b1627a-d6f0-45a5` |
+| GET | `/api/v1/clientes` | 401 `UNAUTHENTICATED` | 238 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `735496e5-d01d-4c87` |
+| POST | `/api/v1/clientes` | 401 `UNAUTHENTICATED` | 187 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `d6e0a252-0f39-4e73` |
+| GET | `/api/v1/clientes/{id}` | 401 `UNAUTHENTICATED` | 213 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `61ad3dd5-1d90-45af` |
+| PATCH | `/api/v1/clientes/{id}` | 401 `UNAUTHENTICATED` | 231 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `ee203052-f864-481c` |
+| DELETE | `/api/v1/clientes/{id}` | 401 `UNAUTHENTICATED` | 189 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `0703a9d8-751a-4ec8` |
+| GET | `/api/v1/clientes/{id}/leads` | 401 `UNAUTHENTICATED` | 208 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `68aa5e61-c9a0-4d36` |
+| GET | `/api/v1/clientes/{id}/faturas` | 401 `UNAUTHENTICATED` | 191 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `fd094ebc-ca62-4bd1` |
+| GET | `/api/v1/leads` | 401 `UNAUTHENTICATED` | 189 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `abb14554-fa11-45ab` |
+| POST | `/api/v1/leads` | 401 `UNAUTHENTICATED` | 227 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `3f507644-4fd5-43dd` |
+| GET | `/api/v1/leads/{id}` | 401 `UNAUTHENTICATED` | 187 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `c93e2782-e710-449f` |
+| PATCH | `/api/v1/leads/{id}` | 401 `UNAUTHENTICATED` | 208 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `a69c2ecf-d00a-489b` |
+| DELETE | `/api/v1/leads/{id}` | 401 `UNAUTHENTICATED` | 197 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `6705e772-9fa7-4b58` |
+| POST | `/api/v1/leads/{id}/tentativas-contacto` | 401 `UNAUTHENTICATED` | 203 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `04a4121b-dbb6-4681` |
+| PATCH | `/api/v1/leads/{id}/estado` | 401 `UNAUTHENTICATED` | 230 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `d77fb7d0-e077-4101` |
+| GET | `/api/v1/faturas` | 401 `UNAUTHENTICATED` | 212 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `96f97dd7-deea-4454` |
+| POST | `/api/v1/faturas` | 401 `UNAUTHENTICATED` | 212 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `d02dc90e-b131-46eb` |
+| GET | `/api/v1/faturas/{id}` | 401 `UNAUTHENTICATED` | 168 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `4f77e516-0986-45e1` |
+| PATCH | `/api/v1/faturas/{id}` | 401 `UNAUTHENTICATED` | 224 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `66e77277-d7e8-4fd2` |
+| GET | `/api/v1/integracoes/vendus/estado` | 401 `UNAUTHENTICATED` | 184 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `3fa6b840-bd66-42b3` |
+| POST | `/api/v1/integracoes/vendus/clientes/{id}/sincronizar` | 401 `UNAUTHENTICATED` | 187 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `2bc6243a-eed9-45cf` |
+| POST | `/api/v1/integracoes/vendus/faturas` | 401 `UNAUTHENTICATED` | 196 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `378166a4-4285-4681` |
+| GET | `/api/v1/integracoes/vendus/faturas/{id}/estado` | 401 `UNAUTHENTICATED` | 196 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `5c401091-8dbd-4da6` |
+| POST | `/api/v1/auth/bootstrap-admin` | 409 `BOOTSTRAP_DESATIVADO` | 204, — | 0/2 (0%) | FALHOU · O segredo foi enviado no cabeçalho, omitido da evidência. A rota reportou estar desativada | `5bb73997-4aba-46a4` |
+| GET | `/api/v1/utilizadores` | 401 `UNAUTHENTICATED` | 206 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `09e5888a-2283-435e` |
+| POST | `/api/v1/utilizadores` | 401 `UNAUTHENTICATED` | 228 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `756de225-3b73-4d90` |
+| GET | `/api/v1/utilizadores/{id}` | 401 `UNAUTHENTICATED` | 187 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `1909c675-07af-40fe` |
+| PATCH | `/api/v1/utilizadores/{id}` | 401 `UNAUTHENTICATED` | 302 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `24d20cd8-534c-45cb` |
+| DELETE | `/api/v1/utilizadores/{id}` | 401 `UNAUTHENTICATED` | 195 | 1/1 (100%) | BLOQUEADO · Só foi observada a rejeição sem JWT | `1a3437fc-0d71-405d` |
+
+Para desbloquear, confirmar que a **revisão ativa** do serviço recebeu `ADMIN_BOOTSTRAP_SECRET` não vazio, além da ligação Neon correta; inspecionar o código técnico do 503 nos logs do Render e corrigir a configuração antes de repetir o bootstrap. Depois de criado o primeiro administrador, remover o segredo do serviço. As 31 operações bloqueadas têm de ser retestadas com sessões válidas e fixtures fictícias.
+
+Na verificação de estado às **23:12:04**, fora da matriz de 47 pedidos, `/health` confirmou a mesma revisão com 770 segundos de uptime. O bootstrap continuou a devolver `409 BOOTSTRAP_DESATIVADO`, com `X-Request-Id` `7e671db2-25f4-47f7-a7cf-1d820d6ad687`.
+
+## 11. Reteste após indicação de configuração do Render
+
+Em **3 de dezembro de 2026, 23:14–23:15 (Lisboa)**, a API confirmou a revisão `ec9d72b02290ef99e2a2e50b387a5d11de5f2b43` e recebeu pedidos para as **35 operações**. Dos **47 pedidos**, **42 tiveram a resposta esperada da sonda (89,4%)**. O resultado funcional ficou em **2 operações aprovadas, 2 falhadas e 31 bloqueadas**. Nenhum 401 foi usado como aprovação funcional.
+
+- Com o cabeçalho de bootstrap e credenciais de teste, a API respondeu **409 `BOOTSTRAP_DESATIVADO`** em 205 ms. `X-Request-Id` `audit-32a741ce-2`, ID Render `5dfca3f8-8f85-4900`. A sonda sem segredo devolveu o mesmo código, com `X-Request-Id` `666a51b1-f669-4d50-869e-fb895c074338`. Nesta revisão, o código significa que o processo ativo não tem um valor de bootstrap configurado. A primeira sonda reportou 943 segundos de uptime.
+- Tanto o login de diagnóstico como a tentativa com cada uma das duas credenciais guardadas devolveram **503 `DATABASE_UNAVAILABLE`**. O caso de diagnóstico tem ID Render `d650c56a-f6b7-4ec7`. Os logins de teste tiveram `X-Request-Id` `audit-69ea2968-1` e `audit-35696a87-1`. Não foi possível confirmar a causa sem o campo `codigo` do log do serviço. As sondas de BD devolveram 401 sem JWT, antes da consulta ao PostgreSQL.
+- Nenhum JWT ou registo de teste foi criado. A ligação Render–Neon, a persistência, o RBAC autenticado, o CRUD e o mock Vendus continuam por verificar. Não houve testes locais, SQL direto, emissão fiscal ou envio de email nesta ronda.
+
+| Método | Endpoint | HTTP | ms | Sondas corretas | Estado funcional | IDs do Render |
+|---|---|---|---|---|---|---|
+| GET | `/health` | 200 | 193, 199, — | 3/3 (100%) | PASSOU | `d0d344bb-ea73-4534`, `26b488a4-da65-4f18` |
+| GET | `/api/v1/health` | 200 | 182, 181, 194 | 3/3 (100%) | PASSOU | `c030dac8-a057-4c40`, `0c0db103-1117-42d8`, `7a2f1c18-655d-4f29` |
+| GET | `/api/v1/health/db` | 401 | 214 | 1/1 (100%) | BLOQUEADO | `5b5964f5-4fda-49ad` |
+| GET | `/health/db` | 401 | 194 | 1/1 (100%) | BLOQUEADO | `b196081b-e3be-459d` |
+| POST | `/api/v1/auth/login` | 400 / 413 / 503 | 211, 222, 378, 308, 289, 281 | 3/6 (50%) | FALHOU | `ebf445ac-7760-4bf3`, `7857df0b-a3c6-4e6c`, `afcb8679-c587-4813`, `d650c56a-f6b7-4ec7`, `9486be9f-1307-4629`, `68422680-df55-4cec` |
+| POST | `/api/v1/auth/logout` | 204 | 213 | 1/1 (100%) | BLOQUEADO | `84fbffea-bae4-4ab2` |
+| GET | `/api/v1/auth/me` | 401 | 176, 177 | 2/2 (100%) | BLOQUEADO | `80421fe1-4622-4d66`, `551b582d-fd86-4a3e` |
+| GET | `/api/v1/clientes` | 401 | 181 | 1/1 (100%) | BLOQUEADO | `f908c264-e7ed-43e8` |
+| POST | `/api/v1/clientes` | 401 | 198 | 1/1 (100%) | BLOQUEADO | `cd79152e-8dcc-400b` |
+| GET | `/api/v1/clientes/{id}` | 401 | 171 | 1/1 (100%) | BLOQUEADO | `853ea435-4706-4c11` |
+| PATCH | `/api/v1/clientes/{id}` | 401 | 196 | 1/1 (100%) | BLOQUEADO | `e0010474-ec19-49b8` |
+| DELETE | `/api/v1/clientes/{id}` | 401 | 217 | 1/1 (100%) | BLOQUEADO | `ee58fbe1-e4f1-4be7` |
+| GET | `/api/v1/clientes/{id}/leads` | 401 | 197 | 1/1 (100%) | BLOQUEADO | `74d318f0-b9cc-4e48` |
+| GET | `/api/v1/clientes/{id}/faturas` | 401 | 179 | 1/1 (100%) | BLOQUEADO | `732a2e04-4502-45d8` |
+| GET | `/api/v1/leads` | 401 | 195 | 1/1 (100%) | BLOQUEADO | `c1356487-a058-4ecd` |
+| POST | `/api/v1/leads` | 401 | 262 | 1/1 (100%) | BLOQUEADO | `32712a45-f46d-4d64` |
+| GET | `/api/v1/leads/{id}` | 401 | 178 | 1/1 (100%) | BLOQUEADO | `4626bee0-c8cc-4353` |
+| PATCH | `/api/v1/leads/{id}` | 401 | 215 | 1/1 (100%) | BLOQUEADO | `52f6d01c-bd24-47f8` |
+| DELETE | `/api/v1/leads/{id}` | 401 | 204 | 1/1 (100%) | BLOQUEADO | `3ede5a8d-bcef-4002` |
+| POST | `/api/v1/leads/{id}/tentativas-contacto` | 401 | 208 | 1/1 (100%) | BLOQUEADO | `0ec62ec1-2327-4417` |
+| PATCH | `/api/v1/leads/{id}/estado` | 401 | 206 | 1/1 (100%) | BLOQUEADO | `4547dd45-05c7-470e` |
+| GET | `/api/v1/faturas` | 401 | 200 | 1/1 (100%) | BLOQUEADO | `db79816f-3a94-49ef` |
+| POST | `/api/v1/faturas` | 401 | 201 | 1/1 (100%) | BLOQUEADO | `bf83c01b-23c4-490b` |
+| GET | `/api/v1/faturas/{id}` | 401 | 193 | 1/1 (100%) | BLOQUEADO | `55f1736d-6063-41cc` |
+| PATCH | `/api/v1/faturas/{id}` | 401 | 208 | 1/1 (100%) | BLOQUEADO | `a1168ad3-e62d-4d88` |
+| GET | `/api/v1/integracoes/vendus/estado` | 401 | 215 | 1/1 (100%) | BLOQUEADO | `f0233ad4-1616-4319` |
+| POST | `/api/v1/integracoes/vendus/clientes/{id}/sincronizar` | 401 | 202 | 1/1 (100%) | BLOQUEADO | `c6d58c1d-d331-467a` |
+| POST | `/api/v1/integracoes/vendus/faturas` | 401 | 201 | 1/1 (100%) | BLOQUEADO | `6d96b217-0054-4572` |
+| GET | `/api/v1/integracoes/vendus/faturas/{id}/estado` | 401 | 392 | 1/1 (100%) | BLOQUEADO | `6433f5a0-f755-4e1a` |
+| POST | `/api/v1/auth/bootstrap-admin` | 409 | 205, — | 0/2 (0%) | FALHOU | `5dfca3f8-8f85-4900` |
+| GET | `/api/v1/utilizadores` | 401 | 216 | 1/1 (100%) | BLOQUEADO | `5c2af175-8181-460a` |
+| POST | `/api/v1/utilizadores` | 401 | 249 | 1/1 (100%) | BLOQUEADO | `60e7e379-8c4b-4480` |
+| GET | `/api/v1/utilizadores/{id}` | 401 | 197 | 1/1 (100%) | BLOQUEADO | `20d08fbf-aca8-4b5a` |
+| PATCH | `/api/v1/utilizadores/{id}` | 401 | 326 | 1/1 (100%) | BLOQUEADO | `0ad47bc3-e46d-4c23` |
+| DELETE | `/api/v1/utilizadores/{id}` | 401 | 208 | 1/1 (100%) | BLOQUEADO | `579a0f0f-c8bb-466e` |
+
+A percentagem por endpoint mede apenas as sondas executadas, incluindo proteção anónima. «—» indica pedido real sem cronometragem. A sonda de rota desconhecida E01 entra apenas no total global. Os casos com corpo foram login inválido ou de diagnóstico, bootstrap com palavras-passe omitidas, e pedidos de escrita sem JWT com corpo vazio ou identificadores fora do intervalo. Os resultados da secção anterior são históricos.
+
+## 12. Validação end-to-end autenticada no Render
+
+Em **3 de dezembro de 2026, entre 23:14 e 23:33, hora de Lisboa**, a revisão `ec9d72b02290ef99e2a2e50b387a5d11de5f2b43` passou nas **35/35 operações (100%)** do catálogo e do OpenAPI. As duas séries funcionais somaram **95/95 casos aprovados**, 70 na série principal e 25 na confirmação de persistência e permissões. Cada operação teve pelo menos um caso positivo aprovado. Todos os pedidos foram feitos à API publicada no Render. Não se executaram migrações nem se recorreu a PostgreSQL local ou a uma ligação SQL direta.
+
+### Bootstrap, autenticação e ligação à base
+
+O primeiro bootstrap devolveu `201` e criou o administrador de teste. A repetição com o segredo correto devolveu `409 BOOTSTRAP_CONCLUIDO`. O login devolveu `200` com JWT, `/api/v1/auth/me` confirmou o administrador e **ambas as sondas autenticadas de BD devolveram `200` com `database: "connected"`**. A configuração manual do Neon foi indicada pelo utilizador. A validação desta ronda confirma a ligação de execução do Render e a persistência através da API, sem consultar o inventário de migrações por SQL.
+
+Na fase preliminar, o segredo guardado da configuração anterior foi rejeitado com `401 BOOTSTRAP_NAO_AUTORIZADO` (ID Render `ea4aca87-d9fb-40fe`). Duas tentativas de login antes de criar a conta devolveram `401 CREDENCIAIS_INVALIDAS` (IDs `7028affa-0508-4efb` e `ce078849-7488-43a1`). Já não se observou o `503` das rondas anteriores. A série funcional começou depois de carregar o segredo correspondente à configuração ativa. A resposta `409` de repetição comprova que o bootstrap já não permite outro administrador inicial pela API.
+
+### Matriz funcional dos 35 endpoints
+
+As latências, em ms, seguem a ordem dos casos na última coluna de evidência. **A** identifica o prefixo de `X-Request-Id` `audit-93559389-` e **B** o prefixo `audit-2397f9da-`. **A26**, por exemplo, corresponde a `audit-93559389-26`. Os códigos 400, 401, 403, 404, 409, 422 e 501 só contam como aprovados quando eram esperados para o respetivo cenário. As leituras e escritas protegidas foram executadas com JWT de um perfil autorizado.
+
+| Método | Endpoint | HTTP esperado | HTTP obtido | Latências (ms) | Casos | Sucesso |
+|---|---|---|---|---|---|---|
+| GET | `/health` | 200 ×2 | 200 ×2 | 232, 327 | A1, A6 | 2/2 (100%) |
+| GET | `/api/v1/health` | 200 | 200 | 669 | A7 | 1/1 (100%) |
+| GET | `/api/v1/health/db` | 200 | 200 | 310 | A8 | 1/1 (100%) |
+| GET | `/health/db` | 200 | 200 | 322 | A9 | 1/1 (100%) |
+| POST | `/api/v1/auth/login` | 200 ×6 | 200 ×6 | 1701, 2403, 1812, 1555, 1622, 1787 | A4, A16, B1, B8, B14, B16 | 6/6 (100%) |
+| POST | `/api/v1/auth/logout` | 204 | 204 | 415 | A20 | 1/1 (100%) |
+| GET | `/api/v1/auth/me` | 200, 401 ×3 | 200, 401 ×3 | 521, 340, 244, 218 | A5, A21, B13, B25 | 4/4 (100%) |
+| GET | `/api/v1/clientes` | 200 ×2, 400 | 200 ×2, 400 | 308, 281, 236 | A34, A35, A36 | 3/3 (100%) |
+| POST | `/api/v1/clientes` | 201 ×3, 400, 403, 409 | 201 ×3, 400, 403, 409 | 310, 248, 286, 259, 301, 475 | A18, A25, A26, A27, A30, B19 | 6/6 (100%) |
+| GET | `/api/v1/clientes/{id}` | 200 ×3, 404 ×2 | 200 ×3, 404 ×2 | 266, 553, 372, 236, 434 | A29, A31, B3, B9, B22 | 5/5 (100%) |
+| PATCH | `/api/v1/clientes/{id}` | 200, 400, 403 | 200, 400, 403 | 299, 363, 279 | A32, A33, B18 | 3/3 (100%) |
+| DELETE | `/api/v1/clientes/{id}` | 204 ×2, 409 | 204 ×2, 409 | 328, 294, 289 | A28, A59, B21 | 3/3 (100%) |
+| GET | `/api/v1/clientes/{id}/leads` | 200 | 200 | 320 | A51 | 1/1 (100%) |
+| GET | `/api/v1/clientes/{id}/faturas` | 200 ×2 | 200 ×2 | 291, 562 | A58, B6 | 2/2 (100%) |
+| GET | `/api/v1/leads` | 200 | 200 | 280 | A50 | 1/1 (100%) |
+| POST | `/api/v1/leads` | 201 ×2, 400, 409 | 201 ×2, 400, 409 | 230, 316, 533, 295 | A37, A38, A39, A42 | 4/4 (100%) |
+| GET | `/api/v1/leads/{id}` | 200 ×3 | 200 ×3 | 247, 402, 359 | A41, B4, B10 | 3/3 (100%) |
+| PATCH | `/api/v1/leads/{id}` | 200 | 200 | 289 | A44 | 1/1 (100%) |
+| DELETE | `/api/v1/leads/{id}` | 204 | 204 | 245 | A40 | 1/1 (100%) |
+| POST | `/api/v1/leads/{id}/tentativas-contacto` | 200 ×3, 409 | 200 ×3, 409 | 317, 296, 291, 265 | A45, A46, A47, A48 | 4/4 (100%) |
+| PATCH | `/api/v1/leads/{id}/estado` | 200, 409 | 200, 409 | 259, 277 | A43, A49 | 2/2 (100%) |
+| GET | `/api/v1/faturas` | 200, 403 | 200, 403 | 394, 278 | A19, A57 | 2/2 (100%) |
+| POST | `/api/v1/faturas` | 201, 400, 409 | 201, 400, 409 | 264, 291, 295 | A52, A53, A54 | 3/3 (100%) |
+| GET | `/api/v1/faturas/{id}` | 200 ×4 | 200 ×4 | 364, 299, 342, 559 | A55, A70, B5, B17 | 4/4 (100%) |
+| PATCH | `/api/v1/faturas/{id}` | 200, 409 | 200, 409 | 295, 243 | A56, B7 | 2/2 (100%) |
+| GET | `/api/v1/integracoes/vendus/estado` | 200, 403 | 200, 403 | 241, 381 | A60, B11 | 2/2 (100%) |
+| POST | `/api/v1/integracoes/vendus/clientes/{id}/sincronizar` | 200 ×2, 422 | 200 ×2, 422 | 281, 265, 366 | A61, A62, B20 | 3/3 (100%) |
+| POST | `/api/v1/integracoes/vendus/faturas` | 200, 201, 409, 501 | 200, 201, 409, 501 | 241, 306, 296, 309 | A65, A66, A67, A68 | 4/4 (100%) |
+| GET | `/api/v1/integracoes/vendus/faturas/{id}/estado` | 200 ×2, 400 | 200 ×2, 400 | 225, 300, 274 | A63, A64, A69 | 3/3 (100%) |
+| POST | `/api/v1/auth/bootstrap-admin` | 201, 409 | 201, 409 | 1739, 1772 | A2, A3 | 2/2 (100%) |
+| GET | `/api/v1/utilizadores` | 200, 403 | 200, 403 | 278, 283 | A12, A17 | 2/2 (100%) |
+| POST | `/api/v1/utilizadores` | 201 ×3 | 201 ×3 | 1782, 1608, 1655 | A10, A11, B15 | 3/3 (100%) |
+| GET | `/api/v1/utilizadores/{id}` | 200 ×2, 404 ×2 | 200 ×2, 404 ×2 | 327, 281, 242, 225 | A13, A24, B2, B24 | 4/4 (100%) |
+| PATCH | `/api/v1/utilizadores/{id}` | 200 ×2, 409 | 200 ×2, 409 | 533, 572, 1834 | A14, A22, B12 | 3/3 (100%) |
+| DELETE | `/api/v1/utilizadores/{id}` | 204 ×2, 409 | 204 ×2, 409 | 374, 339, 287 | A15, A23, B23 | 3/3 (100%) |
+
+### Casos de negócio observados
+
+- **RBAC e JWT.** O visualizador recebeu 403 em gestão de utilizadores, escrita de cliente, leitura de faturas e acesso Vendus. A leitura de cliente ocultou os campos pessoais previstos e a leitura de lead ocultou o email. O gestor consultou faturas e criou um cliente com `NAO_PAGO`, mas recebeu 403 ao tentar alterar um pagamento. O logout, a mudança de palavra-passe e a eliminação de um utilizador invalidaram as sessões ensaiadas. A eliminação e despromoção do último administrador receberam `409 ULTIMO_ADMIN`.
+- **Clientes e leads.** Confirmaram-se a normalização de emails, o NIF duplicado, a pesquisa literal, os filtros e os limites de paginação. A transição direta para `INSCRITO` foi rejeitada e a progressão `NOVO → PENDENTE → INSCRITO` foi aceite. As três primeiras tentativas de contacto incrementaram o contador e a quarta devolveu 409. As listas aninhadas devolveram os registos do respetivo cliente. Uma tentativa de apagar o cliente com dependências devolveu 409. Apenas foram eliminadas as fixtures descartáveis criadas pela suíte.
+- **Faturas e Vendus.** Foi aceite desconto de 0 e atualização para 100. O valor 101 foi rejeitado, assim como uma referência externa duplicada. A primeira sincronização de cliente criou um vínculo mock para o NIF e a repetição devolveu o mesmo identificador. Um cliente sem NIF recebeu 422. A simulação fiscal local devolveu 201, a repetição idempotente devolveu 200 e a mudança de parâmetros com a mesma referência devolveu 409. A fatura simulada ficou imutável. A tentativa de emissão fiscal devolveu `501 EMISSAO_FISCAL_DESATIVADA` antes de emitir qualquer documento.
+
+### Dados fictícios preservados e relidos
+
+A segunda série começou com **novo login**. Os GET subsequentes reencontraram o administrador, o cliente pago, o lead inscrito e a fatura com o desconto atualizado. A lista aninhada do cliente também devolveu a simulação Vendus com o mesmo identificador.
+
+| Tabela | ID | Identificador de teste | Estado confirmado pela API |
+|---|---:|---|---|
+| `utilizador` | 1 | `admin_render_dc55142ff993` | ADMIN |
+| `utilizador` | 3 | `audit-93559389-reader` | VISUALIZADOR, com credencial rodada no teste |
+| `cliente` | 1 | `audit-93559389-cliente` | PAGO, vínculo Vendus mock `3000000001` |
+| `lead` | 1 | `audit-93559389-lead@example.test` | INSCRITO, 3 tentativas, associado ao cliente 1 |
+| `fatura` | 1 | `audit-93559389-fatura` | Registo local com desconto de 100%, associado ao cliente 1 |
+| `fatura` | 3 | `MOCK-audit-93559389` | Simulada, desconto de 5,25%, associada ao mesmo cliente |
+
+### Evidências de correlação no Render
+
+| X-Request-Id | Pedido | HTTP observado | ms | ID do Render |
+|---|---|---|---:|---|
+| `audit-93559389-2` | POST `/api/v1/auth/bootstrap-admin` | 201 | 1739 | `d2ee31c8-7d4d-4cf3` |
+| `audit-93559389-3` | POST `/api/v1/auth/bootstrap-admin` | 409 `BOOTSTRAP_CONCLUIDO` | 1772 | `11fa1480-e1b7-4d60` |
+| `audit-93559389-4` | POST `/api/v1/auth/login` | 200 | 1701 | `15dd39d4-08a2-4c8f` |
+| `audit-93559389-8` | GET `/api/v1/health/db` | 200 | 310 | `841ea785-38f1-47bf` |
+| `audit-93559389-9` | GET `/health/db` | 200 | 322 | `df2e3bb0-7055-46bc` |
+| `audit-93559389-20` | POST `/api/v1/auth/logout` | 204 | 415 | `f0984f84-a108-4bbe` |
+| `audit-93559389-21` | GET `/api/v1/auth/me` | 401 `UNAUTHENTICATED` | 340 | `ca0f6c80-b40c-493b` |
+| `audit-93559389-26` | POST `/api/v1/clientes` | 201 | 286 | `4fe310fe-dd02-4c29` |
+| `audit-93559389-38` | POST `/api/v1/leads` | 201 | 316 | `050c48d9-76a9-4009` |
+| `audit-93559389-48` | POST `/api/v1/leads/1/tentativas-contacto` | 409 `LIMITE_TENTATIVAS` | 265 | `c6ae0a3f-14d0-44a2` |
+| `audit-93559389-53` | POST `/api/v1/faturas` | 201 | 291 | `f7f0c485-89cc-413d` |
+| `audit-93559389-59` | DELETE `/api/v1/clientes/1` | 409 `CLIENTE_COM_DEPENDENCIAS` | 294 | `a49d8749-cba3-47ee` |
+| `audit-93559389-65` | POST `/api/v1/integracoes/vendus/faturas` | 501 `EMISSAO_FISCAL_DESATIVADA` | 241 | `f3c2eba3-b7a7-43ce` |
+| `audit-93559389-66` | POST `/api/v1/integracoes/vendus/faturas` | 201 | 306 | `a2faab40-b757-4c5c` |
+| `audit-93559389-67` | POST `/api/v1/integracoes/vendus/faturas` | 200 | 296 | `1c39c131-1552-4c48` |
+| `audit-93559389-68` | POST `/api/v1/integracoes/vendus/faturas` | 409 `REFERENCIA_OPERACAO_DUPLICADA` | 309 | `2bdb7834-2759-40c1` |
+| `audit-2397f9da-2` | GET `/api/v1/utilizadores/1` | 200 | 242 | `1443ee44-7c08-4326` |
+| `audit-2397f9da-3` | GET `/api/v1/clientes/1` | 200 | 372 | `2ccb0c7a-aa3e-4b61` |
+| `audit-2397f9da-4` | GET `/api/v1/leads/1` | 200 | 402 | `d16d9456-cec6-4f49` |
+| `audit-2397f9da-5` | GET `/api/v1/faturas/1` | 200 | 342 | `a198fe2d-6bbe-41ea` |
+| `audit-2397f9da-6` | GET `/api/v1/clientes/1/faturas?pageSize=100` | 200 | 562 | `efd9b877-2934-4a65` |
+| `audit-2397f9da-12` | PATCH `/api/v1/utilizadores/3` | 200 | 1834 | `558df0ee-ce22-4186` |
+| `audit-2397f9da-13` | GET `/api/v1/auth/me` | 401 `UNAUTHENTICATED` | 244 | `f0464274-5f37-45b3` |
+| `audit-2397f9da-18` | PATCH `/api/v1/clientes/1` | 403 `PERMISSAO_INSUFICIENTE` | 279 | `4403e998-94aa-401c` |
+
+Não houve falhas inesperadas depois de iniciada a série funcional. Não foram emitidos documentos fiscais reais nem enviados emails reais. O segredo de bootstrap já cumpriu a função e deve ser removido da configuração do Render e do ficheiro de exemplo local antes de o versionar. Os resultados das secções anteriores são históricos.

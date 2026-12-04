@@ -127,9 +127,10 @@ export function manipuladorErros(
     res.status(409).json(resposta);
     return;
   }
-  if (codigo === "23503") {
-    const clienteComDependencias = req.method === "DELETE" &&
-      ["fk_lead_cliente", "fk_fatura_cliente"].includes(restricaoPostgres(erro) ?? "");
+  const clienteComDependencias = req.method === "DELETE" &&
+    ["fk_lead_cliente", "fk_fatura_cliente"].includes(restricaoPostgres(erro) ?? "");
+  // ON DELETE RESTRICT can return restrict_violation instead of foreign_key_violation.
+  if (codigo === "23503" || (codigo === "23001" && clienteComDependencias)) {
     const resposta: ErroResponse = {
       error: {
         code: clienteComDependencias ? "CLIENTE_COM_DEPENDENCIAS" : "FK_VIOLATION",

@@ -1,0 +1,1751 @@
+{
+  "info": {
+    "name": "Ginásio API | 35 operações",
+    "description": "Execute por ordem. O ambiente começa com escritas desativadas. Só são usados destinos e credenciais definidos localmente no ambiente. Leia docs/postman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Resposta correlacionada e sem cabeçalhos de framework\", () => {",
+          "  pm.expect(pm.response.headers.get(\"X-Request-Id\")).to.match(/^[A-Za-z0-9._-]+$/);",
+          "  pm.expect(pm.response.headers.has(\"X-Powered-By\")).to.equal(false);",
+          "});",
+          "if (pm.response.code >= 400) {",
+          "  pm.test(\"Envelope de erro com ID coerente\", () => {",
+          "    const { error } = pm.response.json();",
+          "    pm.expect(error.code).to.be.a(\"string\");",
+          "    pm.expect(error.requestId).to.equal(pm.response.headers.get(\"X-Request-Id\"));",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Inicialização, autenticação e sondas",
+      "item": [
+        {
+          "name": "GET /health",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"jwt\",\"runId\",\"testNif\",\"userId\",\"clientId\",\"temporaryClientId\",\"leadId\",\"invoiceId\",\"mockDocumentId\",\"confirmedMock\"].forEach(key => pm.environment.unset(key));",
+                  "const runId = pm.variables.replaceIn(\"{{$guid}}\").replace(/-/g, \"\");",
+                  "pm.environment.set(\"runId\", runId);",
+                  "pm.environment.set(\"testNif\", String(100000000 + parseInt(runId.slice(0, 8), 16) % 900000000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.status).to.equal(\"ok\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "GET /api/v1/health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.status).to.equal(\"ok\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/health"
+          }
+        },
+        {
+          "name": "POST /api/v1/auth/bootstrap-admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const mode = pm.environment.get(\"bootstrapMode\");",
+                  "if (![\"new\", \"completed\"].includes(mode)) pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"bootstrapSecret\")) throw new Error(\"Defina bootstrapSecret localmente\");",
+                  "const username = pm.environment.get(\"adminUsername\");",
+                  "const password = pm.environment.get(\"adminPassword\");",
+                  "if (!username || !password) throw new Error(\"Preencha adminUsername e adminPassword no ambiente local do Postman\");",
+                  "pm.variables.set(\"usernameJson\", JSON.stringify(username));",
+                  "pm.variables.set(\"passwordJson\", JSON.stringify(password));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = pm.environment.get(\"bootstrapMode\") === \"new\" ? 201 : 409;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    if (esperado === 201) { pm.expect(data.perfil).to.equal(\"ADMIN\"); [\"password\", \"passwordHash\", \"password_hash\"].forEach(key => pm.expect(data).not.to.have.property(key)); } else pm.expect(data.error.code).to.equal(\"BOOTSTRAP_CONCLUIDO\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bootstrap {{bootstrapSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/bootstrap-admin",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":{{usernameJson}},\"password\":{{passwordJson}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/auth/login",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const username = pm.environment.get(\"adminUsername\");",
+                  "const password = pm.environment.get(\"adminPassword\");",
+                  "if (!username || !password) throw new Error(\"Preencha adminUsername e adminPassword no ambiente local do Postman\");",
+                  "pm.variables.set(\"usernameJson\", JSON.stringify(username));",
+                  "pm.variables.set(\"passwordJson\", JSON.stringify(password));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(data.utilizador.perfil).to.equal(\"ADMIN\");",
+                  "    pm.environment.set(\"jwt\", data.accessToken);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":{{usernameJson}},\"password\":{{passwordJson}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/auth/me",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.perfil).to.equal(\"ADMIN\");",
+                  "    [\"password\", \"passwordHash\", \"password_hash\"].forEach(key => pm.expect(data).not.to.have.property(key));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/me"
+          }
+        },
+        {
+          "name": "GET /health/db",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.database).to.equal(\"connected\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/health/db"
+          }
+        },
+        {
+          "name": "GET /api/v1/health/db",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.database).to.equal(\"connected\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/health/db"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Utilizadores",
+      "item": [
+        {
+          "name": "POST /api/v1/utilizadores",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "const password = pm.environment.get(\"fixturePassword\");",
+                  "if (!password) throw new Error(\"Preencha fixturePassword com uma palavra-passe exclusiva da fixture\");",
+                  "pm.variables.set(\"fixturePasswordJson\", JSON.stringify(password));",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 201;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.perfil).to.equal(\"VISUALIZADOR\");",
+                  "    [\"password\", \"passwordHash\", \"password_hash\"].forEach(key => pm.expect(data).not.to.have.property(key));",
+                  "    pm.environment.set(\"userId\", data.id);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/utilizadores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"postman-{{runId}}\",\"password\":{{fixturePasswordJson}},\"perfil\":\"VISUALIZADOR\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/utilizadores",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.pagination).to.include({ page: 1, pageSize: 100 }); pm.expect(data.data).to.be.an(\"array\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/utilizadores?page=1&pageSize=100"
+          }
+        },
+        {
+          "name": "GET /api/v1/utilizadores/{{userId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"userId\")) throw new Error(\"Execute primeiro o pedido que cria userId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.id).to.equal(Number(pm.environment.get(\"userId\")));",
+                  "    [\"password\", \"passwordHash\", \"password_hash\"].forEach(key => pm.expect(data).not.to.have.property(key));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/utilizadores/{{userId}}"
+          }
+        },
+        {
+          "name": "PATCH /api/v1/utilizadores/{{userId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"userId\")) throw new Error(\"Execute primeiro o pedido que cria userId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.perfil).to.equal(\"GESTOR\");",
+                  "    [\"password\", \"passwordHash\", \"password_hash\"].forEach(key => pm.expect(data).not.to.have.property(key));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/utilizadores/{{userId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"perfil\":\"GESTOR\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /api/v1/utilizadores/{{userId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"userId\")) throw new Error(\"Execute primeiro o pedido que cria userId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 204;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.text();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data).to.equal(\"\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/utilizadores/{{userId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Clientes e leads",
+      "item": [
+        {
+          "name": "POST /api/v1/clientes",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 201;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.estado).to.equal(\"NAO_PAGO\");",
+                  "    pm.environment.set(\"clientId\", data.id);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nome\":\"postman-{{runId}}\",\"nif\":\"{{testNif}}\",\"estado\":\"NAO_PAGO\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/clientes",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.pagination).to.include({ page: 1, pageSize: 100 }); pm.expect(data.data).to.be.an(\"array\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes?page=1&pageSize=100"
+          }
+        },
+        {
+          "name": "GET /api/v1/clientes/{{clientId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"clientId\")) throw new Error(\"Execute primeiro o pedido que cria clientId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.id).to.equal(Number(pm.environment.get(\"clientId\")));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes/{{clientId}}"
+          }
+        },
+        {
+          "name": "PATCH /api/v1/clientes/{{clientId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"clientId\")) throw new Error(\"Execute primeiro o pedido que cria clientId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.estado).to.equal(\"PAGO\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes/{{clientId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"estado\":\"PAGO\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/leads",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 201;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.indicadoPorId).to.equal(Number(pm.environment.get(\"clientId\")));",
+                  "    pm.expect(data.estado).to.equal(\"NOVO\");",
+                  "    pm.environment.set(\"leadId\", data.id);",
+                  "  });",
+                  "  function confirmar(titulo, options, status, verificar) {",
+                  "    pm.sendRequest(options, (err, res) => {",
+                  "      pm.test(titulo, () => {",
+                  "        pm.expect(err).to.not.exist;",
+                  "        pm.expect(res.code).to.equal(status);",
+                  "        verificar(res);",
+                  "      });",
+                  "    });",
+                  "  }",
+                  "  const bearer = { Authorization: \"Bearer \" + pm.environment.get(\"jwt\"), \"Content-Type\": \"application/json\" };",
+                  "  const origin = pm.environment.get(\"baseUrl\");",
+                  "  const corpo = { email: data.email.toUpperCase(), indicadoPorId: data.indicadoPorId };",
+                  "  confirmar(\"Email equivalente rejeitado\", {url: origin + \"/api/v1/leads\", method: \"POST\", header: bearer, body: {mode: \"raw\", raw: JSON.stringify(corpo)}}, 409, res => pm.expect(res.json().error.code).to.equal(\"LEAD_EMAIL_DUPLICADO\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"postman-{{runId}}@example.test\",\"indicadoPorId\":{{clientId}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/leads",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.pagination).to.include({ page: 1, pageSize: 100 }); pm.expect(data.data).to.be.an(\"array\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads?page=1&pageSize=100"
+          }
+        },
+        {
+          "name": "GET /api/v1/leads/{{leadId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"leadId\")) throw new Error(\"Execute primeiro o pedido que cria leadId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.id).to.equal(Number(pm.environment.get(\"leadId\")));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads/{{leadId}}"
+          }
+        },
+        {
+          "name": "PATCH /api/v1/leads/{{leadId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"leadId\")) throw new Error(\"Execute primeiro o pedido que cria leadId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.estado).to.equal(\"PENDENTE\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads/{{leadId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"estado\":\"PENDENTE\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/leads/{{leadId}}/tentativas-contacto",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"leadId\")) throw new Error(\"Execute primeiro o pedido que cria leadId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.tentativasContacto).to.equal(1);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads/{{leadId}}/tentativas-contacto",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /api/v1/leads/{{leadId}}/estado",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"leadId\")) throw new Error(\"Execute primeiro o pedido que cria leadId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.estado).to.equal(\"INSCRITO\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads/{{leadId}}/estado",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"estado\":\"INSCRITO\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/clientes/{{clientId}}/leads",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"clientId\")) throw new Error(\"Execute primeiro o pedido que cria clientId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.pagination).to.include({ page: 1, pageSize: 100 }); pm.expect(data.data).to.be.an(\"array\");",
+                  "    pm.expect(data.data.some(item => item.id === Number(pm.environment.get(\"leadId\")))).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes/{{clientId}}/leads?page=1&pageSize=100"
+          }
+        },
+        {
+          "name": "DELETE /api/v1/leads/{{leadId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"leadId\")) throw new Error(\"Execute primeiro o pedido que cria leadId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 204;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.text();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data).to.equal(\"\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/leads/{{leadId}}"
+          }
+        },
+        {
+          "name": "DELETE /api/v1/clientes/{{temporaryClientId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");",
+                  "pm.environment.unset(\"temporaryClientId\");",
+                  "pm.sendRequest({url: pm.environment.get(\"baseUrl\") + \"/api/v1/clientes\", method: \"POST\", header: {Authorization: \"Bearer \" + pm.environment.get(\"jwt\"), \"Content-Type\": \"application/json\"}, body: {mode: \"raw\", raw: JSON.stringify({nome: \"postman-descartavel-\" + pm.environment.get(\"runId\"), estado: \"NAO_PAGO\"})}}, (erro, resposta) => {",
+                  "  if (erro || resposta.code !== 201) throw new Error(\"Falha ao criar o cliente descartável\");",
+                  "  pm.environment.set(\"temporaryClientId\", resposta.json().id);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 204;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.text();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data).to.equal(\"\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes/{{temporaryClientId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Faturas locais",
+      "item": [
+        {
+          "name": "POST /api/v1/faturas",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 201;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.clienteId).to.equal(Number(pm.environment.get(\"clientId\")));",
+                  "    pm.expect(data.descontoPercentagem).to.equal(0);",
+                  "    pm.environment.set(\"invoiceId\", data.id);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/faturas",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"clienteId\":{{clientId}},\"descontoPercentagem\":0}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/faturas",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.pagination).to.include({ page: 1, pageSize: 100 }); pm.expect(data.data).to.be.an(\"array\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/faturas?page=1&pageSize=100"
+          }
+        },
+        {
+          "name": "GET /api/v1/faturas/{{invoiceId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"invoiceId\")) throw new Error(\"Execute primeiro o pedido que cria invoiceId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.id).to.equal(Number(pm.environment.get(\"invoiceId\")));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/faturas/{{invoiceId}}"
+          }
+        },
+        {
+          "name": "PATCH /api/v1/faturas/{{invoiceId}}",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"invoiceId\")) throw new Error(\"Execute primeiro o pedido que cria invoiceId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.descontoPercentagem).to.equal(100);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/faturas/{{invoiceId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"descontoPercentagem\":100}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/clientes/{{clientId}}/faturas",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (!pm.environment.get(\"clientId\")) throw new Error(\"Execute primeiro o pedido que cria clientId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.pagination).to.include({ page: 1, pageSize: 100 }); pm.expect(data.data).to.be.an(\"array\");",
+                  "    pm.expect(data.data.some(item => item.id === Number(pm.environment.get(\"invoiceId\")))).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/clientes/{{clientId}}/faturas?page=1&pageSize=100"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Vendus em mock",
+      "item": [
+        {
+          "name": "GET /api/v1/integracoes/vendus/estado",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    const mock = data.mode === \"mock\" && data.fiscalOperationsEnabled === false;",
+                  "    pm.environment.set(\"confirmedMock\", String(mock));",
+                  "    if (pm.environment.get(\"allowWrites\") === \"true\") pm.expect(mock).to.equal(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/integracoes/vendus/estado"
+          }
+        },
+        {
+          "name": "POST /api/v1/integracoes/vendus/clientes/{{clientId}}/sincronizar",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (pm.environment.get(\"confirmedMock\") !== \"true\") throw new Error(\"Execute a sonda de estado Vendus e confirme mock antes da operação\");",
+                  "if (!pm.environment.get(\"clientId\")) throw new Error(\"Execute primeiro o pedido que cria clientId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.clienteId).to.equal(Number(pm.environment.get(\"clientId\")));",
+                  "    pm.expect(data.vendusClienteId).to.be.a(\"string\").and.not.empty;",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/integracoes/vendus/clientes/{{clientId}}/sincronizar"
+          }
+        },
+        {
+          "name": "POST /api/v1/integracoes/vendus/faturas",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (pm.environment.get(\"confirmedMock\") !== \"true\") throw new Error(\"Execute a sonda de estado Vendus e confirme mock antes da operação\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 201;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.simulado).to.equal(true);",
+                  "    pm.expect(data.fatura.simulada).to.equal(true);",
+                  "    pm.environment.set(\"mockDocumentId\", data.fatura.vendusDocumentoId);",
+                  "  });",
+                  "  function confirmar(titulo, options, status, verificar) {",
+                  "    pm.sendRequest(options, (err, res) => {",
+                  "      pm.test(titulo, () => {",
+                  "        pm.expect(err).to.not.exist;",
+                  "        pm.expect(res.code).to.equal(status);",
+                  "        verificar(res);",
+                  "      });",
+                  "    });",
+                  "  }",
+                  "  const bearer = { Authorization: \"Bearer \" + pm.environment.get(\"jwt\"), \"Content-Type\": \"application/json\" };",
+                  "  const origin = pm.environment.get(\"baseUrl\");",
+                  "  const url = origin + \"/api/v1/integracoes/vendus/faturas\";",
+                  "  const corpo = pm.variables.replaceIn(\"{\\\"simular\\\":true,\\\"clienteId\\\":{{clientId}},\\\"referenciaOperacao\\\":\\\"postman-{{runId}}\\\",\\\"descontoPercentagem\\\":5.25}\");",
+                  "  confirmar(\"Simulação idempotente\", {url, method: \"POST\", header: bearer, body: {mode: \"raw\", raw: corpo}}, 200, res => pm.expect(res.json().fatura.id).to.equal(data.fatura.id));",
+                  "  confirmar(\"Emissão fiscal bloqueada\", {url, method: \"POST\", header: bearer}, 501, res => pm.expect(res.json().error.code).to.equal(\"EMISSAO_FISCAL_DESATIVADA\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/integracoes/vendus/faturas",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"simular\":true,\"clienteId\":{{clientId}},\"referenciaOperacao\":\"postman-{{runId}}\",\"descontoPercentagem\":5.25}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/integracoes/vendus/faturas/{{mockDocumentId}}/estado",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allowWrites\") !== \"true\") pm.execution.skipRequest();",
+                  "if (!pm.environment.get(\"runId\")) throw new Error(\"Execute a coleção desde GET /health para iniciar fixtures novas\");",
+                  "if (pm.environment.get(\"confirmedMock\") !== \"true\") throw new Error(\"Execute a sonda de estado Vendus e confirme mock antes da operação\");",
+                  "if (!pm.environment.get(\"mockDocumentId\")) throw new Error(\"Execute primeiro o pedido que cria mockDocumentId\");",
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 200;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data.id).to.equal(pm.environment.get(\"mockDocumentId\"));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/integracoes/vendus/faturas/{{mockDocumentId}}/estado"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Revogar sessão",
+      "item": [
+        {
+          "name": "POST /api/v1/auth/logout",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"jwt\")) throw new Error(\"Execute o login antes deste pedido\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperado = 204;",
+                  "pm.test(\"HTTP esperado \" + esperado, () => pm.response.to.have.status(esperado));",
+                  "if (pm.response.code === esperado) {",
+                  "  const data = pm.response.text();",
+                  "  pm.test(\"Corpo e regras do contrato\", () => {",
+                  "    pm.expect(data).to.equal(\"\");",
+                  "  });",
+                  "  function confirmar(titulo, options, status, verificar) {",
+                  "    pm.sendRequest(options, (err, res) => {",
+                  "      pm.test(titulo, () => {",
+                  "        pm.expect(err).to.not.exist;",
+                  "        pm.expect(res.code).to.equal(status);",
+                  "        verificar(res);",
+                  "      });",
+                  "    });",
+                  "  }",
+                  "  const bearer = { Authorization: \"Bearer \" + pm.environment.get(\"jwt\"), \"Content-Type\": \"application/json\" };",
+                  "  const origin = pm.environment.get(\"baseUrl\");",
+                  "  confirmar(\"Token revogado\", {url: origin + \"/api/v1/auth/me\", method: \"GET\", header: bearer}, 401, res => pm.expect(res.json().error.code).to.equal(\"UNAUTHENTICATED\"));",
+                  "  pm.environment.unset(\"jwt\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/logout"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,110 +1,88 @@
-# INTEGRACAO_MENDIX — Consumo da API por aplicação Mendix
+# Integração da API com Mendix
 
-## 1. Configurar o endereço base da API
+## Endereço e contrato
 
-| Ambiente | URL base |
+Configure uma constante de ambiente com a **origem** da API, sem barra final nem `/api/v1`. Use o caminho completo de cada operação, tal como está no OpenAPI.
+
+| Ambiente | Origem |
 |---|---|
-| Desenvolvimento local (Studio Pro no mesmo PC) | `http://localhost:3000/api/v1` |
-| Desenvolvimento com Docker/WSL | `http://host.docker.internal:3000/api/v1` |
-| Produção | `https://<dominio>/api/v1` (HTTPS obrigatório) |
+| Desenvolvimento | `http://localhost:3000` |
+| Mendix em Docker/WSL | `http://host.docker.internal:3000`, se o runtime resolver esse nome |
+| Render | `https://ginasio-udl8.onrender.com` |
 
-A sonda simples está em `/health` (fora do prefixo). Registar a URL numa **Constant** ou **Environment variable** do Mendix; nunca a fixar em vários microflows.
+Importe [docs/openapi.yaml](openapi.yaml) num **Consumed REST Service** do módulo de integração no Studio Pro. Em versões em que a importação ou o mapeamento automático não cubram os filtros, os erros ou as respostas 201/204, use **Call REST Service** e inspecione `$latestHttpResponse`. Em chamadas server-side, CORS não interfere. Para chamadas de navegador, configure a origem exata do Mendix em `CORS_ORIGINS`. Mantenha HTTPS no Render. [Consumed REST Service](https://docs.mendix.com/refguide/consumed-rest-service/) · [Call REST Service](https://docs.mendix.com/refguide/call-rest-action/)
 
-## 2. Configurar um Consumed REST Service
+## Catálogo das 35 operações
 
-1. No Studio Pro, abrir o módulo de integração → **Consumed REST Services** → **Add**.
-2. Selecionar **OpenAPI 3.0** e importar `docs/openapi.yaml` deste repositório.
-3. Definir o *Base URL* a partir da constante do ponto 1.
-4. Para operações protegidas, configurar o Header `Authorization` com valor `Bearer <token>` calculado no microflow.
-5. Gerar os mesmos tipos de dados para request/response; confirmar que os nomes ficam em camelCase.
-6. Publicar o REST Service e verificar no *Console* que não há avisos de esquema.
+**JWT** indica qualquer conta ativa. **A**, **G** e **V** correspondem a ADMIN, GESTOR e VISUALIZADOR. As respostas listadas são as de sucesso, salvo os resultados específicos do Vendus. Consulte os esquemas e erros de cada operação no [OpenAPI](openapi.yaml) e as regras no [catálogo](API_ENDPOINTS.md).
 
-## 3. Utilizar o contrato OpenAPI
+| Método | Caminho | Acesso | Resposta |
+|---|---|---|---|
+| GET | `/health` | Público | 200 |
+| GET | `/api/v1/health` | Público | 200 |
+| GET | `/health/db` | JWT | 200 |
+| GET | `/api/v1/health/db` | JWT | 200 |
+| POST | `/api/v1/auth/bootstrap-admin` | Segredo temporário | 201 |
+| POST | `/api/v1/auth/login` | Público | 200 |
+| GET | `/api/v1/auth/me` | JWT | 200 |
+| POST | `/api/v1/auth/logout` | Bearer opcional | 204 |
+| GET | `/api/v1/utilizadores` | A | 200 |
+| POST | `/api/v1/utilizadores` | A | 201 |
+| GET | `/api/v1/utilizadores/{id}` | A | 200 |
+| PATCH | `/api/v1/utilizadores/{id}` | A | 200 |
+| DELETE | `/api/v1/utilizadores/{id}` | A | 204 |
+| GET | `/api/v1/clientes` | A, G, V | 200 |
+| POST | `/api/v1/clientes` | A, G | 201 |
+| GET | `/api/v1/clientes/{id}` | A, G, V | 200 |
+| PATCH | `/api/v1/clientes/{id}` | A, G | 200 |
+| DELETE | `/api/v1/clientes/{id}` | A | 204 |
+| GET | `/api/v1/clientes/{id}/leads` | A, G, V | 200 |
+| GET | `/api/v1/clientes/{id}/faturas` | A, G | 200 |
+| GET | `/api/v1/leads` | A, G, V | 200 |
+| POST | `/api/v1/leads` | A, G | 201 |
+| GET | `/api/v1/leads/{id}` | A, G, V | 200 |
+| PATCH | `/api/v1/leads/{id}` | A, G | 200 |
+| DELETE | `/api/v1/leads/{id}` | A | 204 |
+| POST | `/api/v1/leads/{id}/tentativas-contacto` | A, G | 200 |
+| PATCH | `/api/v1/leads/{id}/estado` | A, G | 200 |
+| GET | `/api/v1/faturas` | A, G | 200 |
+| POST | `/api/v1/faturas` | A | 201 |
+| GET | `/api/v1/faturas/{id}` | A, G | 200 |
+| PATCH | `/api/v1/faturas/{id}` | A | 200 |
+| GET | `/api/v1/integracoes/vendus/estado` | A | 200 |
+| POST | `/api/v1/integracoes/vendus/clientes/{id}/sincronizar` | A | 200 em mock |
+| POST | `/api/v1/integracoes/vendus/faturas` | A | 201 na primeira simulação; 200 na repetição; 501 para emissão |
+| GET | `/api/v1/integracoes/vendus/faturas/{id}/estado` | A | 200 em mock |
 
-`docs/openapi.yaml` descreve todos os endpoints com esquemas reutilizáveis (`ClienteResponse`, `Sessao`, `ErroResponse`, etc.). Usá-lo como fonte única de verdade: quando a equipa alterar um DTO, atualizar primeiro o YAML e voltar a importar no Mendix.
+## Bootstrap, JWT e autorização
 
-## 4. Import Mappings e Export Mappings
+1. **Inicialização.** Num ambiente novo, um operador configura temporariamente `ADMIN_BOOTSTRAP_SECRET` no servidor e chama `POST /api/v1/auth/bootstrap-admin` com `Authorization: Bootstrap <segredo>` e um objeto JSON com `username` e `password`. A primeira chamada válida devolve 201 e cria o ADMIN. Uma nova chamada autorizada com o segredo ainda ativo devolve 409 `BOOTSTRAP_CONCLUIDO`. Retire o segredo do serviço após o sucesso. Evite integrar este passo no fluxo de login do Mendix.
+2. **Login.** Chame `POST /api/v1/auth/login` com `username` e `password`. Leia `accessToken` e `utilizador.perfil` da resposta. Use `Authorization: Bearer <JWT>` nas chamadas protegidas e confirme a identidade com `GET /api/v1/auth/me`. Mantenha credenciais e token do lado servidor, fora de objetos persistentes, URLs e logs.
+3. **Sessão.** `POST /api/v1/auth/logout` devolve 204 sem corpo. Com JWT válido, revoga a versão de sessão apresentada para a conta. Sem Bearer devolve 204 e o cliente pode limpar a sessão local. A alteração de palavra-passe ou perfil invalida tokens anteriores. Não há endpoint de refresh. Perante 401, volte a autenticar e repita apenas leituras ou escritas cuja idempotência esteja assegurada.
+4. **Perfis.** ADMIN gere utilizadores, eliminações, estado financeiro, faturas locais e Vendus. GESTOR pode ler faturas, gerir clientes e leads, e criar clientes em `NAO_PAGO`. O estado de pagamento é reservado a ADMIN. VISUALIZADOR lê clientes e leads com campos pessoais e identificador Vendus de cliente mascarados como `null`; o filtro de clientes só pesquisa nomes para este perfil. Trate 403 devolvidos pelo servidor, mesmo quando o ecrã já oculta a ação.
 
-- **Export Mapping:** converter o objeto Mendix `Cliente` para o JSON de `CriarClienteRequest`/`AtualizarClienteRequest`. mapear `numeroCc → numeroCc`, `vendusClienteId` **não** deve ser enviado pelo cliente.
-- **Import Mapping:** converter `ClienteResponse` para a entidade Mendix; mapear `criadoEm` (string ISO) para um atributo `DateTime`.
-- **Lista:** mapear `data[]` para uma lista de objetos e `pagination` para um objeto de paginação.
-- **Erros:** criar um Import Mapping para `ErroResponse` com `code`, `message`, `details[]` e `requestId`.
-- Exemplo de JSON compatível (somente camelCase):
+## Dados, paginação e erros
 
-```json
-{
-  "nome": "Cliente Exemplo Lda",
-  "email": "geral@example.test",
-  "nif": "123456789",
-  "estado": "NAO_PAGO"
-}
-```
+- Use import mappings distintos para a resposta de recurso e para listagens `{ "data": [...], "pagination": { "page": 1, "pageSize": 20, "total": 0, "totalPages": 0 } }`. As listas ordenam por ID. Envie `page` de 1 a 1 000 000 e `pageSize` de 1 a 100. Preserve `totalPages: 0` quando a lista estiver vazia.
+- Envie parâmetros de pesquisa e filtros com codificação de URL. Clientes aceitam `q` e `estado`; leads aceitam `estado` e `indicadoPorId`; faturas aceitam `clienteId`. As rotas aninhadas usam o ID do cliente no caminho e aceitam apenas paginação. O catálogo e o OpenAPI definem tipos, estados e casos especiais.
+- Trate 200 e 201 com os respetivos DTOs camelCase, datas ISO 8601 e campos opcionais ou anuláveis. Para 204, encerre o fluxo sem interpretar JSON. Na interface, preserve o ID devolvido na criação para leituras e alterações posteriores.
+- O erro tem o formato `{"error":{"code":"...","message":"...","requestId":"..."}}`, com `details` opcional e, quando presente, representado no contrato como lista ou objeto. Use `X-Request-Id` para correlação, inclusive quando não houver detalhe por campo.
 
-## 5. Invocar operações através de microflows
+| HTTP | Tratamento no Mendix |
+|---|---|
+| 400, 413 | Corrigir entrada inválida ou corpo acima de 100 KiB. Quando `details` for uma lista, mapear os campos indicados. |
+| 401, 403 | Reautenticar perante 401 e mostrar falta de permissão perante 403. |
+| 404 | Atualizar a vista ou informar que o recurso já não está disponível. |
+| 409 | Distinguir duplicados, transições, dependências e referências idempotentes por `error.code`. Separar objetos de detalhe, como contagens de dependências, dos erros por campo. |
+| 422 | Pedir NIF para sincronizar um cliente elegível no Vendus. |
+| 429 | Respeitar `Retry-After` e adiar novas tentativas. |
+| 500, 503 | Mostrar mensagem genérica ao utilizador e conservar o ID de pedido para diagnóstico. |
+| 501 | Apresentar que a operação Vendus ou fiscal está desativada neste ambiente. |
 
-Fluxo recomendado:
+## Vendus em mock
 
-```text
-[Botão/Evento] -> Chamada REST "POST /auth/login" (se não houver token válido)
-               -> guardar accessToken na sessão do utilizador
-               -> Chamada REST "POST /clientes" com Authorization: Bearer ...
-               -> Import Mapping do corpo 201
-               -> Commit do objeto Cliente
-```
+Consulte `GET /api/v1/integracoes/vendus/estado` antes de usar a integração. Em modo mock, sincronize o cliente com NIF. Para testar uma fatura, envie explicitamente `simular: true`, `clienteId`, uma `referenciaOperacao` única e `descontoPercentagem` entre 0 e 100. Uma repetição com a mesma referência e os mesmos parâmetros devolve a fatura existente. A mesma referência com parâmetros diferentes devolve 409. As faturas simuladas têm `simulada: true`, são imutáveis e podem ser consultadas com a referência `MOCK-<referenciaOperacao>`. Emissão fiscal real devolve 501.
 
-Criar um microflow central `ACT_API_Call` que recebe operação, parâmetros e corpo, e devolve: sucesso, código HTTP, corpo e `requestId`. Assim o tratamento de erro é uniforme.
+## Homologação
 
-## 6. Enviar objetos JSON
-
-- Usar **Export Mapping** com *JSON* como destino; não concatenar strings manualmente.
-- Definir o header `Content-Type: application/json`.
-- Enviar apenas campos alterados em `PATCH`.
-- Datas sempre em ISO 8601 com fuso: `2026-11-24T10:30:00.000Z`.
-- `null` é aceite para campos opcionais; omitir o campo também é aceite.
-- Nunca enviar `password_hash`, `JWT_SECRET` ou credenciais Vendus.
-
-## 7. Ler e tratar respostas
-
-- Verificar o código HTTP **antes** de aplicar o Import Mapping.
-- `204` não tem corpo: não invocar Import Mapping.
-- Guardar `X-Request-Id` junto de qualquer erro apresentado ao utilizador.
-- Verificar que o JSON de sucesso não contém campos sensíveis; a API nunca devolve `password_hash`.
-- Para listas, percorrer `data` e usar `pagination.totalPages` para paginação.
-
-## 8. Gerir autenticação sem expor credenciais
-
-- Guardar `username`/`password` apenas numa configuração segura do servidor Mendix (ou usar utilizador de serviço dedicado); **nunca** em páginas, URLs ou logs.
-- O token recebido pode ser mantido na sessão do utilizador Mendix; o Mendix deve renová-lo quando expirar (401).
-- Não recorrer a endpoints públicos temporários para facilitar testes.
-- Em ambiente publicado, exigir HTTPS para que o token não circule em claro.
-- Se o runtime Mendix chamar a API no servidor, **CORS não é necessário**; CORS só afeta chamadas `fetch`/XHR a partir do navegador (por exemplo, widget personalizado). A API mantém `CORS_ORIGINS` restritivo de qualquer forma.
-
-## 9. Tratar erros 400, 401, 403, 404, 409 e 500
-
-| Código | Interpretação no Mendix | Ação sugerida |
-|---|---|---|
-| 400 | Dados inválidos | Mostrar `error.details[].message` no campo correspondente; não gravar |
-| 401 | Token inválido/expirado | Tentar login uma vez; se falhar, terminar sessão |
-| 403 | Sem permissão (perfis pendentes) | Mostrar "Sem permissão" e registar `requestId` |
-| 404 | Recurso inexistente | Atualizar lista/voltar ao ecrã anterior |
-| 409 | Conflito (NIF duplicado, dependências) | Mensagem específica por `error.code`; não repetir automaticamente |
-| 500 | Erro interno | Mensagem genérica + `requestId`; nunca mostrar detalhes técnicos |
-
-Todas as respostas de erro seguem `{ "error": { "code", "message", "details?", "requestId?" } }`.
-
-## 10. Testar uma operação real
-
-1. Com PostgreSQL em execução, aplicar migrações: `npm run migrate`.
-2. Criar utilizador de teste diretamente na BD com hash bcrypt, ou usar o registo preparado quando a rota for exposta.
-3. Iniciar a API: `npm run dev`.
-4. No Studio Pro, executar o microflow de login com o utilizador de teste.
-5. Criar um cliente de exemplo e confirmar que o objeto Mendix fica com `id` e `criadoEm`.
-6. Repetir com NIF duplicado e confirmar mensagem de 409.
-7. Verificar nos logs da API que o `X-Request-Id` do Mendix corresponde ao apresentado no ecrã.
-8. Confirmar que nenhum dado pessoal aparece nos logs.
-
-```bash
-curl -X POST http://localhost:3000/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d "{\"username\":\"mendix.user\",\"password\":\"palavra-passe-longa\"}"
-```
+Use uma base de testes, Vendus mock, `EMAIL_ENABLED=false` e dados fictícios. Valide login com cada perfil aplicável, 403 de um VISUALIZADOR, duplicados, paginação vazia, 201/204, revogação por logout, persistência após novo login e 501 fiscal. Correlacione pelo `X-Request-Id` sem guardar dados pessoais em logs. A coleção Postman cobre o contrato HTTP. A importação e execução dos microflows devem ser verificadas separadamente no Studio Pro. [Coleção e ambiente Postman](postman/README.md) · [Auditoria final](AUDITORIA_FINAL_API.md)

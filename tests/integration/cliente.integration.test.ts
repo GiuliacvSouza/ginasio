@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { setTimeout as esperar } from "node:timers/promises";
 import request from "supertest";
 import { criarApp } from "../../src/app";
 import { fecharBaseDados, pool, verificarBaseDados } from "../../src/config/database";
@@ -143,6 +144,73 @@ describeBd("integracao com PostgreSQL", () => {
     expect(faturas.status).toBe(200);
     expect(leads.body.data[0].indicadoPorId).toBe(clienteId);
     expect(faturas.body.data[0].descontoPercentagem).toBe(5);
+  });
+
+  it.each([
+    {
+      tabela: "lead",
+      inserir: "INSERT INTO public.lead (indicado_por_id, email) VALUES ($1, $2) RETURNING id"
+    },
+    {
+      tabela: "fatura",
+      inserir: "INSERT INTO public.fatura (cliente_id, desconto_percentagem) VALUES ($1, 0) RETURNING id"
+    }
+  ])("devolve 409 se uma dependência de $tabela for confirmada durante o DELETE", async ({ tabela, inserir }) => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const criado = await request(app).post("/api/v1/clientes").set(auth)
+      .send({ nome: `Cliente concorrência ${tabela}`, estado: "NAO_PAGO" }).expect(201);
+    const id = Number(criado.body.id);
+    const caminho = `/api/v1/clientes/${id}`;
+    const transacao = await pool.connect();
+    let eliminacao: Promise<request.Response> | undefined;
+    let dependenciaId: number | undefined;
+
+    try {
+      await transacao.query("BEGIN");
+      const { rows: [sessao] } = await transacao.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const parametros = tabela === "lead" ? [id, `corrida-${sufixo}@example.test`] : [id];
+      const { rows: [dependencia] } = await transacao.query<{ id: number }>(inserir, parametros);
+      dependenciaId = dependencia.id;
+
+      eliminacao = request(app).delete(caminho).set(auth).then(resposta => resposta);
+      // The FK holds a lock on the customer. Once DELETE is blocked, the pre-check has already run.
+      const limite = Date.now() + 5000;
+      let bloqueada = false;
+      while (!bloqueada && Date.now() < limite) {
+        const { rows: [atividade] } = await pool.query<{ bloqueada: boolean }>(
+          `SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE query LIKE 'DELETE FROM public.cliente%'
+              AND $1 = ANY(pg_blocking_pids(pid))
+          ) AS bloqueada`,
+          [sessao.pid]
+        );
+        bloqueada = atividade.bloqueada;
+        if (!bloqueada) await esperar(20);
+      }
+      expect(bloqueada).toBe(true);
+
+      await transacao.query("COMMIT");
+      const resposta = await eliminacao;
+      expect(resposta.status).toBe(409);
+      expect(resposta.body.error).toMatchObject({
+        code: "CLIENTE_COM_DEPENDENCIAS",
+        requestId: resposta.headers["x-request-id"]
+      });
+      await request(app).get(caminho).set(auth).expect(200);
+      const dependencias = await request(app).get(`${caminho}/${tabela === "lead" ? "leads" : "faturas"}`).set(auth).expect(200);
+      expect(dependencias.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: dependenciaId })]));
+    } finally {
+      try {
+        await transacao.query("ROLLBACK");
+      } finally {
+        transacao.release();
+        await eliminacao?.catch(() => undefined);
+        const limpar = tabela === "lead" ? "DELETE FROM public.lead WHERE id = $1" : "DELETE FROM public.fatura WHERE id = $1";
+        if (dependenciaId !== undefined) await pool.query(limpar, [dependenciaId]);
+        await pool.query("DELETE FROM public.cliente WHERE id = $1", [id]);
+      }
+    }
   });
 
   it("impede emails de lead duplicados e consolida apenas um lembrete concorrente", async () => {
